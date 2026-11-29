@@ -9,9 +9,21 @@ def read(path):
     return json.loads(Path(path).read_text(encoding='utf-8-sig'))
 
 
-def pose_reference(manifest):
+def pose_reference(manifest, canvas_size=None, require_transparent=False):
     from pose_reference import load_manifest
-    return load_manifest(manifest)
+    result=load_manifest(manifest)
+    if require_transparent:
+        from PIL import Image
+        from prepare_character import transparent_subject
+        with Image.open(result['file']) as image:
+            if not transparent_subject(image):
+                raise ValueError('New GPT pose requires genuine transparent Alpha; regenerate the pose instead of adding background removal')
+    if canvas_size is not None:
+        from PIL import Image
+        with Image.open(result['file']) as image:
+            if list(image.size)!=canvas_size:
+                raise ValueError('End pose must preserve the first-frame canvas size')
+    return result
 
 
 def camera_alignment(selection_file,regions_file,output,max_shift=32,max_disagreement=3):
@@ -39,7 +51,7 @@ def geometry(image, job, output, stage='layout', side=None, standing_reference=N
              video_profile='.local/profile.json', image_profile='.local/image-profile.json',
              preparation=None, expand_horizontal=None, expand_top=None, expand_bottom=None,
              bottom_ratio=None,background_mode=None,subject_box=None,ground_anchor=None,
-             reference_geometry=None,source_coordinate_scale=None):
+             reference_geometry=None,source_coordinate_scale=None,ground_margin=None,wall_offset=None,background_profile=None):
     values = locals().copy()
     import prepare_character as p
     args = argparse.Namespace(**values, multiple_x=32, multiple_y=32)
@@ -54,7 +66,7 @@ def video(profile, image, prompt_file, job, width, height, seconds, seed, image2
           keyframe_background=None):
     values = locals().copy()
     values.pop('keyframe_background');normalization=None
-    if keyframe_background:
+    if keyframe_background and (image2 or extra_images):
         from keyframe_background import normalize
         normalization=normalize([image]+([image2] if image2 else [])+(extra_images or []),**keyframe_background)
         paths=normalization['images'];values['image']=paths[0]
@@ -79,10 +91,11 @@ def source(video, output):
 def selection(video, output, seconds, motion_type, scale=1, start=None, end=None,
               count=None, lead_start=None, quality='compact', lead_refresh_ms=160, source_overview=None,
               indices=None, frame_durations_ms=None, source_checks=None,foreground=None,sampling_method='novelty',
-              source_timing=False,pose=None,playback_fps=None):
+              source_timing=False,pose=None):
     from spritesheet import extract_frames
     from frame_sampling import sample_video
     candidate=None
+    seconds=1 if seconds is None else seconds
     if source_timing and not indices:raise ValueError('Source timing requires explicit nonempty indices')
     if indices is not None:
         if source_timing:
@@ -130,18 +143,14 @@ def selection(video, output, seconds, motion_type, scale=1, start=None, end=None
         else:
             indices,sampling = sample_video(video,start,end,count,motion_type,motion_type=='loop',
                 seconds=seconds,quality=quality,lead_start=lead_start,lead_refresh_ms=lead_refresh_ms,foreground=foreground,
-                sampling_method=sampling_method,playback_fps=playback_fps)
-        if playback_fps is not None and motion_type == 'return_to_start' and sampling_method=='pose':
-            from frame_sampling import fixed_playback
-            from select_segment import features
-            from source_clock import FrameClock
-            start, end = indices[0], indices[-1]
-            analysis, _ = features(video,start,end,full_rate=True,subject_only=True,foreground=foreground)
-            if len(indices) > 1:
-                indices,seconds = fixed_playback(analysis,indices,FrameClock.read(video),
-                                                 start,end,seconds,playback_fps,sampling)
-        if 'playback' in sampling:
-            seconds = len(sampling['playback']['sequence']) / sampling['playback']['fps']
+                sampling_method=sampling_method)
+        if sampling_method=='pose':
+            from equal_playback import build
+            # Pose transition sampling has already supplied source-based motion
+            # supplements and timing. Do not replace it with appearance scoring.
+            sampling['source_timing_ms']=sampling['frame_durations_ms']
+            indices,playback=build(indices,sampling['source_coverage_seconds'],seconds)
+            sampling.update(playback)
     images = extract_frames(video,indices,output)
     paths = []
     for index,image in zip(indices,images):

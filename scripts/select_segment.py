@@ -90,6 +90,19 @@ def stable_runs(motion, threshold, minimum=2):
     return runs
 
 
+def return_match_tolerance(excursion):
+    return min(.30,max(.08,excursion*.25))
+
+
+def first_pose_return(head, tail, peak, minimum, pose_distance):
+    """Find entry into the contiguous closing visit, never an earlier pass."""
+    limit=return_match_tolerance(max(pose_distance(head,k) for k in range(head,tail+1)))
+    if pose_distance(head,tail)<=limit:
+        while tail-1>peak and tail-1-head>=minimum and pose_distance(head,tail-1)<=limit:
+            tail-=1
+    return tail,limit
+
+
 def locate(images, kind, stride=1, count=None, stable_threshold=None):
     if kind not in ('loop','return_to_start','hold_end_pose'):
         raise ValueError('Unknown motion type')
@@ -104,6 +117,12 @@ def locate(images, kind, stride=1, count=None, stable_threshold=None):
         if key not in cache:
             cache[key]=sum(ImageStat.Stat(ImageChops.difference(images[a],images[b])).sum)/max(sums[a],sums[b],1)
         return cache[key]
+    pose_distance=distance
+    if kind=='loop':
+        # Measure changing content, so a large static torso cannot hide a
+        # genuine small loop in hair, clothing, breathing or another region.
+        from frame_sampling import AdaptiveScorer
+        distance=AdaptiveScorer(images).distance
     n=len(images)
     motion=[distance(i,i+1) for i in range(n-1)]
     ordered=sorted(motion)
@@ -125,14 +144,18 @@ def locate(images, kind, stride=1, count=None, stable_threshold=None):
         for anchor in range(n-minimum):
             departure=[distance(anchor,i) for i in range(anchor,n)]
             meaningful=max(.16,max(departure)*.5)
-            limit=min(.30,max(.08,max(departure)*.25))
+            limit=return_match_tolerance(max(departure))
             boundaries=[anchor];away=False;i=anchor+1
             while i<n:
                 if distance(anchor,i)>meaningful:away=True
                 if away and distance(anchor,i)<=limit:
                     last=i
                     while last+1<n and distance(anchor,last+1)<=limit:last+=1
-                    boundaries.append(min(range(i,last+1),key=lambda k:(distance(anchor,k),k)))
+                    # A return visit ends at its stable entry, not a later
+                    # near-identical idle frame inside that visit.
+                    settled=[max(i,first) for first,stop in runs if first<=last and stop>=i]
+                    closure_end=min(settled) if settled else last
+                    boundaries.append(min(range(i,closure_end+1),key=lambda k:(distance(anchor,k),k)))
                     away=False;i=last
                 i+=1
             chain=[]
@@ -158,7 +181,7 @@ def locate(images, kind, stride=1, count=None, stable_threshold=None):
         departure=[distance(anchor,i) for i in range(n)]
         excursion=max(departure)
         meaningful=max(.16,excursion*.5)
-        return_limit=min(.30,max(.08,excursion*.25))
+        return_limit=return_match_tolerance(excursion)
         visit_limit=max(return_limit,min(.60,excursion*.45))
         visits=[]
         for first,last in runs:
@@ -238,11 +261,27 @@ def locate(images, kind, stride=1, count=None, stable_threshold=None):
                 'stable_runs':[[a*stride,b*stride] for a,b in runs]}
     candidates.sort()
     score,a,b,seam=candidates[0]
+    closure=None
+    if kind=='loop':
+        # Dynamic features detect complete movement, including small motions.
+        # Whole-pose return must not wait for hair or clothing to settle.
+        original=b
+        peak=max(range(a,b+1),key=lambda k:distance(a,k))
+        b,limit=first_pose_return(a,b,peak,minimum,pose_distance)
+        closure=dict(method='first_contiguous_pose_return_after_cycle',
+                     detected_tail=original*stride,first_return=b*stride,
+                     pose_threshold=limit,pose_distance=pose_distance(a,b))
+        seam=distance(a,b)
+        for row in cycle_candidates:
+            if row['start']==a*stride and row['matching_tail']==original*stride:
+                row.update(end=b*stride-1,matching_tail=b*stride,
+                           seam_distance=round(seam,5),closure=closure)
     start,tail=a*stride,b*stride
     lead_review=(kind=='hold_end_pose' and not
                  (a==0 or (runs and runs[0][0]==0 and runs[0][1]>=a)))
     return {'status':'selected','motion_type':kind,'start':start,
             'end':tail-1 if kind=='loop' else tail,'matching_tail':tail,
+            'closure':closure,
             'loop':kind=='loop','seam_distance':round(seam,5),
             'analysis_stride':stride,'stable_threshold':threshold,
             'review_required':True, 'lead_review_required':lead_review,

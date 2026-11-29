@@ -10,6 +10,27 @@ def geometry_check(arguments, result):
     from prepare_character import reference_with_inset, place_at_scale, flatten, transparent_subject
     source=Path(arguments['image'])
     with Image.open(source) as im:original=im.convert('RGBA')
+    if result.get('background_mode')=='stage':
+        from stage_background import plate
+        from keyframe_background import contact_shadow
+        if result.get('alpha_source'):
+            return {'passed':False,'reason':'New Alpha extraction requires visual edge and contact review',
+                    'scope':'Check mask quality, sole anchor and character proportions before continuing'}
+        geometry=result['geometry'];stage=result['stage'];placement=result['placement']
+        size=tuple(max(1,round(v*placement['factor'])) for v in original.size)
+        scaled=original.resize(size,Image.Resampling.LANCZOS)
+        subject=Image.new('RGBA',(geometry['width'],geometry['height']))
+        subject.alpha_composite(scaled,tuple(placement['offset']))
+        background,boundary=plate(subject.size,stage['ground_y'],max(1,round(stage['wall_offset']*geometry['generation_scale'])))
+        expected=Image.composite(Image.new('RGB',subject.size),background,contact_shadow(subject.getchannel('A'))).convert('RGBA')
+        expected.alpha_composite(subject)
+        with Image.open(result['prepared']) as im:actual=im.convert('RGBA')
+        same=(actual.size==expected.size and actual.tobytes()==expected.tobytes()
+              and boundary==stage['boundary_y']
+              and stage['ground_y']==geometry['height']-geometry['margins']['bottom']
+              and abs(placement['anchor'][1]-stage['ground_y'])<=.500001)
+        return {'passed':same,'reason':'Exact fixed-stage placement and background transform' if same else 'Stage transform mismatch',
+                'scope':'Pixel geometry only; shoe contact meaning and body proportions require reviewed inputs'}
     if result.get('background_mode')=='preserve':
         from prepare_character import extend_edges
         from job_contract import file_digest

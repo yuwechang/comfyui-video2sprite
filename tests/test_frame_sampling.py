@@ -23,22 +23,21 @@ def pose(x):
 
 
 class SamplingTests(unittest.TestCase):
-    def test_fixed_playback_fills_motion_with_source_frames_and_holds_static_pose(self):
-        from frame_sampling import fixed_playback
-        clock = FrameClock(range(7), 7)
-        for positions, expected in [([2, 7, 12, 17, 22, 27, 32], list(range(7))),
-                                    ([2] * 7, [0, 3, 6])]:
-            timing = {}
-            indices, seconds = fixed_playback([pose(x) for x in positions], [0, 3, 6],
-                                              clock, 0, 6, 1, 25, timing)
-            self.assertEqual(indices, expected)
-            self.assertEqual(seconds, 1)
-            self.assertEqual(timing['playback']['primary_source_indices'], [0, 3, 6])
-            sequence = timing['playback']['sequence']
-            self.assertEqual(len(sequence), 25)
-            self.assertEqual(sequence, sorted(sequence))
-            self.assertEqual(timing['frame_durations_ms'],
-                             [sequence.count(cell) * 40 for cell in range(len(expected))])
+    def test_equal_playback_derives_slots_and_supplements_source_motion(self):
+        from equal_playback import build, validate
+        clock=FrameClock(range(7),7)
+        for positions in ([2,7,12,17,22,27,32],[2]*7):
+            frames,report=build([0,3,6],[1,4,2],1,images=[pose(x) for x in positions],
+                bins=[[0,1],[1,5],[5,7]],clock=clock)
+            self.assertTrue({0,3,6}.issubset(frames))
+            self.assertEqual(report['playback']['frames'],7)
+            self.assertEqual(report['playback']['fps'],7)
+            validate(report['playback'],report['frame_durations_ms'])
+            if len(set(positions))==1:
+                self.assertEqual(frames,[0,3,6])
+                self.assertEqual(report['playback']['sequence'],[0,1,1,1,1,2,2])
+            else:
+                self.assertGreater(len(frames),3)
 
     def test_rgb_lead_static_detection_is_independent_of_y_scoring(self):
         from frame_sampling import lead_samples
@@ -157,8 +156,8 @@ class SamplingTests(unittest.TestCase):
         self.assertTrue(any(8 <= i <= 9 for i in indices))
         self.assertTrue(any(30 <= i <= 31 for i in indices))
 
-    def test_other_types_do_not_decode_or_change_uniform_sampling(self):
-        for kind in ('loop', None):
+    def test_untyped_manual_interval_keeps_uniform_sampling(self):
+        for kind in (None,):
             with patch('select_segment.features', side_effect=AssertionError('No adaptive analysis')):
                 indices, report = sample_video('unused.mp4', 4, 43, 8, kind, kind=='loop')
             self.assertEqual(indices, spritesheet.sample_indices(4, 43, 8, kind=='loop'))

@@ -21,7 +21,7 @@ def variant_summary(variants, output):
     order = ['clean'] if set(variants) == {'clean'} else list(EFFECT_VARIANTS)
     first = variants[order[0]]
     for report in variants.values():
-        for field in ('sample_indices', 'frame_durations_ms', 'motion_type', 'frame_scale'):
+        for field in ('sample_indices', 'frame_durations_ms', 'motion_type', 'frame_scale', 'playback'):
             if report.get(field) != first.get(field):
                 raise ValueError(f'Effect variants differ in {field}')
     result = {'variants': variants, 'display_order': order,

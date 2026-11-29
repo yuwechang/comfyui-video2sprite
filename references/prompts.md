@@ -25,6 +25,21 @@
 
 ### 建立新姿態版型
 
+#### 視線與照明預設（一般／戰鬥靜態姿態共用）
+
+由 Codex 主動填入，不要求使用者逐次提出。參考圖沿用角色身份、造型、比例與媒材風格；重新設定照明，不沿用場景色光。使用者明確指定其他視線或光線時才覆蓋相應預設。
+
+- 身體、頭部及眼睛分別描述。預設朝右：軀幹依架勢可為斜側，頭部與鼻尖朝畫面右側，眼睛注視右側、同眼高的場外目標，不與鏡頭對視。不能用「身體朝右」代替視線要求，也不強迫所有軀幹改成正側面。
+- 使用柔和中性漫射照明、低對比形體明暗；輪廓維持角色本色。不添加輪廓光、逆光、發光描邊或場景色光；保留適度材質高光，不把角色壓成無明暗平塗。各姿態使用同一照明描述。透明背景與角色照明分別驗收。
+
+可直接填入姿態提示詞的英文段落（依實際朝向與架勢替換方向；不是只供某角色使用）：
+
+> The torso follows the requested stance. The head and nose point toward screen right, showing a near-profile face. The eyes focus horizontally on an imaginary target off-screen to the right at eye level, aligned with the nose direction; no eye contact with the viewer. Use neutral diffuse studio fill with soft low-contrast form shading and subdued internal material highlights. Keep the normal base colors up to the silhouette, without rim light, backlight, outline glow or colored environmental spill. Use the reference for identity, costume and drawing style; reconstruct the lighting independently.
+
+用 pose 模板時，視線寫入 target、照明寫入 background；完整 text 同樣包含上述要求。頭部角度依姿態需要調整，不以露出雙眼為目標。此段是優先寫法，單次測試成功不代表模型穩定遵從。
+
+生成後先分別確認身體、頭部與視線，再檢查頭髮、肩膀、手臂輪廓有無額外亮邊或色光；臉部在全身圖中無法辨識時才放大查看。姿態間比較照明一致性。這些分別寫入 pose 與 identity 的視覺審查理由，不能僅填「角色一致」；Python 幾何合成不能消除畫進角色的光。不合格時先依正式姿態修正入口處理並重新審查，再進入 geometry。局部問題保留已正確的姿勢、外觀及幾何，眼神修正不順帶轉頭；照明修正不改角色固有色或設計。不無限重生：同一問題連續兩次修正仍未通過時，保存結果並向使用者說明、等待後續決定，不放行未合格圖。
+
 以簡短的目標姿勢開頭，按需要補全身體與接觸關係。以下段落中的裝備句只在涉及裝備時使用：
 
 > 將圖像中角色的動作改成[完整目標姿態]。[支撐與重心、肢體位置、身體朝向等必要關係]。[使用者要求的裝備及實際握持／接觸關係]。保留同一角色的身份、身體比例、服裝配件與原繪製風格，完整保留全身及裝備。角色面朝右，[與目前架勢相符的身體朝向]。[所選背景要求]。
@@ -35,7 +50,7 @@
 
 > 將圖像中的[需修改部分]改為[目標狀態及必要接觸關係]。保留[已正確且應維持的部分]，保持角色身份、外觀、繪製風格及已確認的畫布、尺度與站位。[所選背景要求]。
 
-背景要求依[初始姿勢圖](pose-generation.md)填入當次實際模式，不把 plain 的透明輸出要求套入 preserve。
+背景要求依[初始姿勢圖](pose-generation.md)填入當次模式：預設 stage 要求透明角色，固定牆地由 Python 合成；只有明確選 preserve 才要求保留原背景，不依賴 GPT Image 精準控制交界。
 
 先看整體姿態、肢體數量、手部與裝備接觸、裝備完整性及背景，再確認幾何基準。手靠近裝備不等於已握住。若結果持續沿用不合適的原姿勢，回到選圖表重新評估輸入，不在同一張圖上反覆加限制硬修；局部細節錯誤才針對性微調。起始圖未合格且未依圖片流程確認前，不提交依賴它的影片批次。
 

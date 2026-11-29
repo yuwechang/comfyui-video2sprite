@@ -24,7 +24,9 @@ def combine(clock,start,end,lead_start,seconds,result,x=None):
     indices=x['indices']+y;durations=[t*QUANTUM_MS for t in x['ticks']+yticks]
     if indices!=sorted(set(indices)) or sum(durations)!=budget['actual_total_ms']:
         raise ValueError('Pose/X timing budget does not match')
-    return indices,{'strategy':'segmented_pose' if a<start else 'pose_transition',
+    xtotal=float(clock.boundary(start)-clock.boundary(a))
+    xweights=[tick/sum(x['ticks'])*xtotal for tick in x['ticks']]
+    return indices,{'source_coverage_seconds':xweights+result['source_weights'],'strategy':'segmented_pose' if a<start else 'pose_transition',
         'method':'pose','major_indices':result['source_major_indices'],
         'added_indices':result['source_added_indices'],'frame_durations_ms':durations,
         'phases':{'a':a,'b':start,'d':end,'x':x,'y':{'indices':y,'ticks':yticks}},'budget':budget,
@@ -42,11 +44,11 @@ def sample(video,start,end,output,seconds,motion_type,pose,foreground,lead_start
     clock=FrameClock.read(video);a=start if lead_start is None else lead_start
     steps=[float(clock.boundary(i+1)-clock.boundary(i)) for i in range(len(clock.pts))]
     if max(steps)-min(steps)>1e-4:raise ValueError('Pose extraction currently requires constant frame rate')
-    seconds=float(clock.boundary(end+1)-clock.boundary(a)) if seconds is None else seconds
+    seconds=1 if seconds is None else seconds
     budget=phase_budget(clock,a,start,end,seconds)
     root=Path(output).resolve()/'pose-analysis';root.mkdir(parents=True,exist_ok=True)
     # Explicit contract enables restart without silently recomputing a changed job.
-    names=('pose_sampling.py','pose_reliability.py','pose_appearance.py','benchmark_pose_methods.py','pose_transition_research.py')
+    names=('pose_sampling.py','pose_reliability.py','pose_appearance.py','pose_keyframes.py','pose_transitions.py')
     contract={'video':digest(video),'model':digest(model),'start':start,'end':end,'a':a,
         'seconds':seconds,'foreground':foreground,'python':python,
         'foreground_profile':digest(foreground['profile']) if foreground.get('profile') else None,
@@ -62,16 +64,16 @@ def sample(video,start,end,output,seconds,motion_type,pose,foreground,lead_start
     if not set(range(start,end+1)).issubset(available):
         from select_segment import features
         features(video,start,end,full_rate=True,foreground=foreground,mask_output=masks)
-    benchmark=root/'benchmark';benchmark_file=benchmark/'benchmark.json'
-    if not benchmark_file.exists():
-        run_script(python,'benchmark_pose_methods.py',['--video',video,'--model',model,'--start',start,
-            '--end',end,'--analysis-masks',masks,'--output',benchmark])
-    report=json.loads(benchmark_file.read_text())
+    keyframes=root/'keyframes';keyframe_file=keyframes/'major-poses.json'
+    if not keyframe_file.exists():
+        run_script(python,'pose_keyframes.py',['--video',video,'--model',model,'--start',start,
+            '--end',end,'--analysis-masks',masks,'--output',keyframes])
+    report=json.loads(keyframe_file.read_text())
     if not report.get('quality',{}).get('passed'):raise ValueError('Pose analysis rejected: '+str(report.get('quality')))
     transitions=root/'transition';transition_file=transitions/'report.json'
     if not transition_file.exists():
-        run_script(python,'pose_transition_research.py',['--video',video,'--landmarks',benchmark/'landmarks.json',
-            '--benchmark',benchmark_file,'--seconds',budget['y_ticks']*QUANTUM_MS/1000,
+        run_script(python,'pose_transitions.py',['--video',video,'--landmarks',keyframes/'landmarks.json',
+            '--keyframes',keyframe_file,'--seconds',budget['y_ticks']*QUANTUM_MS/1000,
             '--motion-type',motion_type,'--output',transitions])
     result=json.loads(transition_file.read_text())
     if result.get('status')=='input_rejected':raise ValueError('Pose transitions rejected: '+str(result.get('quality')))
@@ -85,7 +87,7 @@ def sample(video,start,end,output,seconds,motion_type,pose,foreground,lead_start
         x=lead_samples(images[:-1],clock,a,start,budget['x_ticks'],lead_refresh_ms,key_images=images)
     indices,sampling=combine(clock,start,end,lead_start,seconds,result,x)
     if motion_type!='hold_end_pose':sampling['lead_review_required']=False
-    sampling.update(pose_report=str(benchmark_file),pose_landmarks=str(benchmark/'landmarks.json'),
+    sampling.update(pose_report=str(keyframe_file),pose_landmarks=str(keyframes/'landmarks.json'),
         pose_transition_report=str(transition_file),pose_contract=str(state),
         pose_evidence=report['appearance_contract'],reliability_policy=report['reliability_policy'])
     return indices,sampling,seconds

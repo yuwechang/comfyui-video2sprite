@@ -90,12 +90,14 @@ def render(entries, output):
                     canvas.info['transparency']=255
                     frames.append(canvas)
             target=output/(entry['id']+'-'+name+'.gif')
+            from equal_playback import presentation
+            frames,durations=presentation(frames,report['frame_durations_ms'],report.get('playback'))
             frames[0].save(target,save_all=True,append_images=frames[1:],
-                duration=report['frame_durations_ms'],disposal=2,transparency=255,
+                duration=durations,disposal=2,transparency=255,
                 background=255,optimize=False,loop=0)
             records.append({'id':entry['id'],'variant':name,'gif':str(target),
                 'source_preview':report['preview'],'offset':offset,
-                'source_frames':report['final_frames'],'durations_ms':report['frame_durations_ms']})
+                'source_frames':report['final_frames'],'durations_ms':durations})
             pictures.append(f'![{name}]({target.as_posix()})')
             tags.append('<figure><figcaption>'+html.escape(name)+'</figcaption><img src="'+
                         html.escape(target.name,quote=True)+'" alt="'+html.escape(name)+'"></figure>')

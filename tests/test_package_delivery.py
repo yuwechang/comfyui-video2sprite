@@ -49,12 +49,14 @@ class DeliveryTests(unittest.TestCase):
                                  archive.read('frames/selected/001_frame_000002.png'))
                 self.assertEqual(archive.read('video/source.mkv'),(root/'video.mkv').read_bytes())
                 self.assertEqual(archive.read('prompts/去背.txt'),(root/'提示詞.txt').read_bytes())
-                report=json.loads(archive.read('result/animation.json'))
-                self.assertEqual(report['sheet'],'spritesheet.png')
-                self.assertNotIn('input_sheet',report)
-                inventory=json.loads(archive.read('manifest.json'))
+                self.assertFalse(any(n.endswith('.json') for n in archive.namelist()))
+                inventory=json.loads(Path(result['local_manifest']).read_text(encoding='utf-8'))
                 self.assertEqual(inventory['selected_frames'][1]['source_frame_index'],2)
                 self.assertNotIn('keyframes/tail.png',archive.namelist())
+                text=archive.read('影格選取說明.txt').decode('utf-8')
+                self.assertIn('第 1 格 → 來源第 0 幀',text)
+                self.assertIn('第 2 格 → 來源第 2 幀',text)
+                self.assertEqual(len([n for n in archive.namelist() if n.startswith('frames/all/')]),4)
             self.assertTrue((root/'source/002.png').exists())
             self.assertFalse(list(root.glob('delivery-*')))
 
@@ -75,15 +77,8 @@ class DeliveryTests(unittest.TestCase):
             (root/'animation.json').write_text(json.dumps(report))
             result = delivery.package(root/'package.json', root/'bundle.zip')
             with zipfile.ZipFile(result['zip']) as archive:
-                portable = json.loads(archive.read('result/animation.json'))
-                for field in ('cropped_frames', 'final_frames'):
-                    for path in portable[field]:
-                        self.assertIn(path.removeprefix('../'), archive.namelist())
-                for record in portable['refinement']:
-                    for field in ('input', 'refined','before_background_removal','background_job'):
-                        self.assertIn(record[field].removeprefix('../'), archive.namelist())
-                self.assertIn('result/'+portable['background_profile'],archive.namelist())
-                self.assertNotIn(str(root), json.dumps(portable))
+                self.assertIn('frames/final/000.png',archive.namelist())
+                self.assertFalse(any(n.endswith('.json') or 'refinement' in n for n in archive.namelist()))
 
     def test_required_role_blocks_unregistered_or_changed_material(self):
         from job_contract import file_digest

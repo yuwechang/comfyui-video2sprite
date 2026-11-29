@@ -2,11 +2,11 @@
 
 ## 成品專用去背
 
-Refine／去特效之後，使用 Skill 內建的 assets/workflows/birefnet-alpha.json：BiRefNet → GrowMask → MaskToImage → SaveImage；取得原尺寸遮罩後由 Python 合併原圖與 Alpha；不包含裁切、縮放或生成式節點。GrowMask 預設 -1，可依原尺寸邊緣檢查調整；不能假設所有素材的一像素內縮都不損失細節。此設定與選段分析用的 Python 模型相互獨立。
+Refine／去特效之後，使用 Skill 內建的 assets/workflows/birefnet-alpha.json：BiRefNet → GrowMask → MaskToImage → SaveImage；取得原尺寸遮罩後由 Python 合併原圖與 Alpha；不包含裁切、縮放或生成式節點。GrowMask 預設 -1，可依原尺寸邊緣檢查調整；不能假設所有素材的一像素內縮都不損失細節。正常選段亦使用此 ComfyUI Alpha 設定；分析遮罩與成品遮罩分開產生。
 
 使用者不需要自行提供去背工作流 JSON。確認 ComfyUI 安裝背景移除節點與 birefnet.safetensors 模型後，執行 `python scripts/background_removal.py configure --url URL --model MODEL_FILENAME --grow-mask -1 --output .local/background-profile.json`。configure 載入隨 Skill 安裝的固定模板，依本機節點公布的模型清單驗證名稱，在任務目錄建立設定副本；不硬編使用者電腦路徑。直接測試用 `background_removal.py run --profile PROFILE --image IMAGE --job JOB`。逐張共用 process_image 的等待、錯誤與接續機制，不額外查詢佇列。
 
-execution 的 finish／jump_finish 使用 background_profile，建立計畫時預填 .local/background-profile.json；使用 request 可改成已驗證設定路徑。程式在影像編輯後套用專用去背，檢查輸入輸出尺寸及 RGB 完全相同，僅 Alpha 改變。保存去背前圖、工作紀錄及設定供檢查與打包；更換設定使用新任務目錄，不覆寫已驗收成品。圖像工作流不必輸出 Alpha，最終 Alpha 由專用去背提供。白色為前景、黑色為背景，遮罩不反轉、不重複套用 GrowMask；Python 合併保持灰階透明度。
+execution 的 finish／jump_finish 使用 background_profile，建立計畫時預填 .local/background-profile.json；使用 request 可改成已驗證設定路徑。程式在影像編輯後套用專用去背，檢查輸入輸出尺寸及 RGB 完全相同，僅 Alpha 改變。保存去背前圖、工作紀錄及設定於本機供檢查；更換設定使用新任務目錄，不覆寫已驗收成品。圖像工作流不必輸出 Alpha，最終 Alpha 由專用去背提供。白色為前景、黑色為背景，遮罩不反轉、不重複套用 GrowMask；Python 合併保持灰階透明度。
 
 保留特效版需另外確認遮罩沒有移除要保留的光暈、尾跡與半透明效果；人物模型可能排除這些內容，不能因尺寸、RGB 檢查通過就判定特效保留合格。GrowMask 與低 Alpha 清理皆須依實際輸出檢查細節。
 
@@ -20,7 +20,7 @@ execution 的 finish／jump_finish 使用 background_profile，建立計畫時�
 
 以 `scripts/subject_mask.py IMAGE --output OUTPUT --model-dir MODEL_DIR --device cuda --gpu-memory-mb MEMORY_MB` 測試實際圖片；預設使用通用 birefnet-general，以涵蓋不同角色風格。輸出 mask.png、cutout.png、comparison.png 及 result.json，紀錄模型雜湊、啟用的運算提供者、記憶體預算與推論時間。檢查人物全身、腳部與背景交界；有遮罩閃爍或刪除人物時不能當作選段成功。相同 Python 環境須另外安裝一般 requirements.txt，才能執行完整任務。
 
-選段階段的 foreground 需包含 CUDA 的 gpu_memory_mb 預算，並可明確傳入 `{ "model_dir": "模型目錄絕對路徑", "device": "cuda", "model": "birefnet-general" }`。自動選段在縮小分析圖之前計算模型遮罩，逐張遮罩保存在 selection 輸出的 analysis-masks；不手工修改影格或以手選區間掩蓋遮罩失敗。獨立命令 `select_segment.py VIDEO --motion-type loop --foreground-profile PROFILE_JSON --mask-output OUTPUT --output RESULT_JSON` 使用相同實作。沒有傳入 foreground 時仍使用簡單背景分析，不能宣稱該次使用了模型。
+只有明確選用獨立 ONNX 路徑時，foreground 才需包含 CUDA 的 gpu_memory_mb 預算，並可明確傳入 `{ "model_dir": "模型目錄絕對路徑", "device": "cuda", "model": "birefnet-general" }`。自動選段在縮小分析圖之前計算模型遮罩，逐張遮罩保存在 selection 輸出的 analysis-masks；不手工修改影格或以手選區間掩蓋遮罩失敗。獨立命令 `select_segment.py VIDEO --motion-type loop --foreground-profile PROFILE_JSON --mask-output OUTPUT --output RESULT_JSON` 使用相同實作。沒有傳入 foreground 時仍使用簡單背景分析，不能宣稱該次使用了模型。
 
 先確認本次使用者工作資料夾：已明確指定或已建立的沿用，只在未知時詢問。以實際路徑告知素材與成品將保存的位置，不把 Skill 安裝目錄當成任務目錄。已有本機連線及工作流設定時先讀取、檢查並沿用，只補問缺少或失效的資訊，不要求使用者重新填寫整套設定。
 

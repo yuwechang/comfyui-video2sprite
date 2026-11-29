@@ -3,17 +3,10 @@ import unittest
 from pathlib import Path
 import numpy as np
 sys.path.insert(0,str(Path(__file__).parents[1]/'scripts'))
-from pose_transition_research import refine,input_quality,selection_parameters
+from pose_transitions import refine,input_quality
 
 
 class TransitionTests(unittest.TestCase):
-    def test_complete_interval_hold_keeps_semantics_and_derives_boundaries(self):
-        result=selection_parameters([10,15,20],[100,200,100],.4,'hold_end_pose',10,20)
-        self.assertEqual((result['lead_start'],result['start'],result['end']),(10,10,20))
-        self.assertEqual(result['motion_type'],'hold_end_pose')
-        self.assertNotIn('start',selection_parameters([10,20],[200,200],.4,'return_to_start',10,20))
-        with self.assertRaisesRegex(ValueError,'endpoints'):
-            selection_parameters([11,20],[200,200],.4,'hold_end_pose',10,20)
     def test_partial_occlusion_keeps_source_indices_without_substitution(self):
         positions=np.zeros((4,16,2));visibility=np.ones((4,16));visibility[2,3]=.2
         report=input_quality(positions,visibility,10,13,np.zeros((4,8)))

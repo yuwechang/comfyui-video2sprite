@@ -6,7 +6,27 @@
 
 正常製作一律使用 `scripts/execution_plan.py`：一個或多個動畫使用同一個任務迴圈，按依賴執行。Codex 只負責收集意圖、選擇參考與編寫提示詞、填入語意參數、檢視指定素材及作成有證據的判斷、向使用者交付。選段計算、取樣、裁切、定位、逐張工作流、Alpha、拼表、GIF、資料登錄及打包由隨 Skill 安裝的程式處理。
 
-真人動作的姿態選幀使用[正式入口](pose-sampling.md)的 selection.sampling_method=pose 與 pose 模型設定；seconds=null 可由來源選段時長推導。run 直接接續整套算法，不讓 Codex 個別執行 benchmark、過渡研究、手搬 indices 或事後調格數。既有 Loop、跳躍與外觀取樣不受影響。
+## 正式流程與程式接點
+
+依使用者角色圖、動作與基準尺寸開始；一般／戰鬥站姿由動作需求判定。只有要求待機動畫才生成 Idle 影片，靜態站姿首幀不等於額外製作待機動畫。
+
+| 階段 | 指引 | 程式接點 |
+| --- | --- | --- |
+| 需求、姿態與基準尺寸 | character-plan.md | character_plan.py、execution_plan.py create／request |
+| 首幀及必要尾幀 | pose-generation.md、prompts.md | execution_plan.py prepare-pose／prepare-end-pose、pose_reference.py |
+| 角色尺度、站位與演出留白 | image-processing.md | prepare_character.py（geometry） |
+| 來源影片 | generation.md | workflow_ops.video → generate.py；需要時 keyframe_background.py |
+| 來源範圍與動作區間 | spritesheet.md | workflow_ops.source／selection → check_video_bounds.py、select_segment.py |
+| 選幀與等時播放 | spritesheet.md、pose-sampling.md | frame_sampling.py／loop_sampling.py；真人姿態入口 pose_sampling.py → pose_keyframes.py → pose_transitions.py；最終 equal_playback.py（一般動作過渡素材由 linear_supplements.py 計算） |
+| 必要清理、去背與定位 | spritesheet.md、airborne.md、camera-alignment.md | finish_animation.py、process_image.py；依條件使用 airborne_pipeline.py／camera_alignment.py |
+| 影格表與 GIF | spritesheet.md | spritesheet.py |
+| ZIP 與兩份 TXT | 本頁交付定義 | execution_plan.py package → material_contract.py、delivery_guide.py、package_delivery.py |
+| 聊天展示 | 本頁交付定義 | 來源影片、GIF、PNG、ZIP；需要展示倍率時 display_previews.py |
+
+表中的內部模組由正式計畫呼叫，不由 Codex 另外編排流程。各階段的素材、參數與必要審查透過計畫資料流銜接；測試驗證這些行為，不構成第二套製作流程。
+
+
+真人動作的姿態選幀使用[正式入口](pose-sampling.md)的 selection.sampling_method=pose 與 pose 模型設定；seconds=null 使用預設 1 秒。run 直接接續整套算法，不讓 Codex 個別編排內部姿態與過渡計算、手搬 indices 或事後調格數。既有 Loop、跳躍與外觀取樣不受影響。
 
 以下 `python` 代表已確認可用的直譯器；腳本路徑換成 Skill 安裝絕對路徑，工作目錄是使用者的工作資料夾。
 
@@ -25,6 +45,8 @@ python scripts/execution_plan.py --plan work/execution.json create-video --video
 續接既有製作且需攜帶其實際參考／提示詞時，使用原計畫的 `export-materials --task TASK --output materials.json` 匯出已完成任務的登錄清單，再於 create-video 加 `--materials-file materials.json`；可提供多份，重複角色名稱或內容雜湊不符時拒絕匯入。此接點只傳明確素材資料，不要求後段理解前段計畫；純外部影片仍可不提供素材清單。不要掃資料夾重新收集或手改 assets。
 
 產生的是 JSON 計畫範本，不會生成素材。初始姿勢預設 `pose_provider=gpt_image`，依[初始姿勢圖](pose-generation.md)先保存請求、呼叫圖像工具、匯入實際結果；計畫的 `pose_reference` 接點負責驗證紀錄與品質檢查，再接原有 geometry。使用者指定 ComfyUI 產生姿勢時，create 加 `--pose-provider comfyui`。填入尚未開始階段的資料：姿態參考 `image`、各階段 UTF-8 `prompt_file`、來源長度 `seconds`、成品播放長度、動作類型，以及跳躍的區間與腰部 ROI。`null` 表示待判斷，不能視為預設成功。首次姿態提示詞依 [前段提示詞](prompts.md)，Refine 依 [後段提示詞](spritesheet.md#共用影像編輯與版本提示詞)。各姿態使用相同角色尺度；後段省略 `max_side`，不按每個動作的寬高框重新縮放。
+
+預設 create 使用 background_mode=stage，不加入透明 standing 編輯。GPT Image 產生角色姿態，Python 用固定牆地場地合成；用 request 填入 layout.ground_anchor，底部 ground_margin=40、交界相對接地線 wall_offset=26，後續姿態沿用 reference_geometry。角色尺寸只影響人物及左右／上方演出空間，不改地面距離。stage 的 opaque 輸入需 background_profile 提取 Alpha。底部不使用 bottom_ratio／expand_bottom。video 的 keyframe_background 預先接好：只有實際提供尾幀或額外參考時才執行背景統一，單首幀不重做去背。
 
 要保留初始圖的簡單背景與地面時，create 加 `--background-mode preserve`。程式直接建立 pose → layout，不加入透明 standing 編輯；用 request 填入 layout 的 subject_box、ground_anchor，bottom_ratio 預設 0.15。plain 模式使用透明參考的 standing 流程。extend 沿用計畫的背景模式，不手動刪改階段。多姿態共用尺度的 reference_geometry 由範本建立依賴；座標與 source_coordinate_scale 的用途見[圖片預處理](image-processing.md#保留原圖牆面與地面)。
 
@@ -91,7 +113,7 @@ python scripts/execution_plan.py --plan work/execution.json configure --task TAS
 
 選幀檢查的 values 同時保存 effects_present 與 refine_required 布林值。來源清楚、無需修復或去除人物上的效果時，refine_required=false，直接由專用遮罩去背；有重疊特效、色彩污染或需修復的模糊時才為 true。這是實際選幀的觀察判斷，不能只依有無特效名稱決定。finish／jump_finish 接收 refine_required；略過時必須提供 background_profile，成品記錄 image_edit_performed=false，不冒稱執行過影像編輯。Refine 後重新計算 Alpha，不套用原輪廓遮罩。
 
-需要補充已明確取得的實際素材時，用 `declare-materials --task TASK --file MATERIALS_JSON` 登錄角色名稱到檔案絕對路徑的對應；不掃描目錄。只允許未完成任務，不可覆寫既有角色名稱。影片設定、實際提交的工作流與任務紀錄可透過此入口保存；打包驗證這些明確登錄的素材。影格分析自動登錄原尺寸遮罩與來源索引對照。
+需要補充已明確取得的實際素材時，用 `declare-materials --task TASK --file MATERIALS_JSON` 登錄角色名稱到檔案絕對路徑的對應；不掃描目錄。只允許未完成任務，不可覆寫既有角色名稱。影片設定、實際提交的工作流與任務紀錄可透過此入口保存在本機；登錄不表示會自動加入 ZIP。影格分析自動登錄原尺寸遮罩與來源索引對照。
 
 檢查先讀 diagnostic.checks 的數值摘要，再直接讀取已存在的影格表、選中影格、原圖或遮罩。pictures 與 detail_pictures 指向既有檔案，不預設製作額外總覽、比較圖、審查 GIF 或截圖；有具體疑點才補讀相關原檔，不逐幀交給 Codex 判讀整支影片。只有既有檔案與數值不足以釐清具體問題時，才產生最少必要的輔助素材或使用額外檢查工具，先說明它要解決的疑點；同一種輔助檢查不因某次有用就成為所有動作的固定步驟。正常選幀、遮罩與成品所需檔案仍由正式程式產生，這項節制針對額外審查成本，不是禁止必要處理。Refine 的數值比較仍扣除已記錄補邊，提供疑似位移、尺度與輪廓異常的來源索引；未標示不等於視覺通過。
 
@@ -150,11 +172,13 @@ python scripts/execution_plan.py --plan work/execution.json documents INSTALL/SK
 
 完成 run 直接回傳 deliveries，含 ZIP 路徑、CRC、封存清單一致性、版本、影格及提示詞數量；`delivery` 命令可重取已保存摘要，不重新打包或列出所有 ZIP 成員。依此摘要及已完成視覺審查交付，僅有具體缺件疑點時才展開相關封存明細。摘要中的 materials 是已登錄素材數，不代表程式已辨識每份素材的語意正確。
 
-package 依已完成階段的實際輸入與姿態來源鏈產生 required_materials，核對必需角色、封存路徑及內容雜湊；素材不存在、未登錄或使用後改變時停止打包。直接影片後段不要求角色參考；從角色圖開始則必須保留實際參考及提示詞。這是資料流契約，不靠臨交付掃資料夾猜測缺件。
+package 只收錄本次成果與手動重做所需資料：聊天展示的來源影片、GIF、影格表、來源影片完整拆幀（frames/all，從 0 編號）、最終透明影格與兩份 TXT。生成來源影片時，附實際送入工作流的首幀、尾幀（如有）及額外參考圖；背景統一後使用新圖時，附實際輸入圖，不附原始未使用版本。required_materials 核對這些圖片的登錄與內容雜湊。工作流設定、分析報告、遮罩、Refine 工作紀錄及姿態來源鏈保留在本機，不加入交付。animation.json 與封存清單 JSON 同樣只留在本機，ZIP 不收錄 JSON。
 
-ZIP 收錄 BiRefNet 去背後的透明角色影格。選幀分析、參考幀背景處理及成品去背使用的獨立 Alpha 遮罩留在工作目錄。
+ZIP 的 ComfyUI-instructions.txt 應依本次實際影片 profile 的 bindings 與生成 job 紀錄，說明首尾圖片應載入哪個節點／欄位、提示詞全文及填入位置、來源影片的總格數與 FPS／秒數、長度欄位採秒或格數及實際設定值、寬高和種子，以及如何執行生成。沒有尾幀時說明單首幀模式；不能把最終播放 1 秒誤寫為來源影片長度。直接提供來源影片而沒有生成紀錄時，明確說明缺少哪些資訊，不編造工作流設定。
 
-新建地面 `return_to_start` 任務的 selection 預設 `seconds=1` 與 `playback_fps=25`。成品 `animation.json` 的 `playback.sequence` 是從 0 開始的影格表格號，每個項目佔一拍。程式保留主要姿勢，在所屬的來源時間區間內挑選補幀，並由序列產生 GIF 的逐格時間。若主要姿勢數已超過拍數，程式會延長播放至能容納全部主要姿勢。
+另一份「影格選取說明.txt」逐格列出 PNG 影格表格位與來源幀號，說明格位由左至右再由上至下、來源幀從 0 編號，以及 frames/all 的檔名對照。提供最終播放順序與 FPS，讓使用者可核對程式結果並自行重新選幀。完整逐幀圖片必須來自整支來源影片，不只選定區間或選中的格。
+
+三種動作任務的 selection 預設 seconds=1，不設定 playback_fps。成品的遊戲序列、N FPS、補幀與 GIF 規則集中於 [等時播放序列](spritesheet.md#等時播放序列)。seconds=None 也使用 1 秒；不自動延長至來源長度。
 
 新增動作先用 `character_plan.py add` 保存需求，再追加新任務；已存在任務的設定與狀態保留：
 
@@ -162,7 +186,7 @@ ZIP 收錄 BiRefNet 去背後的透明角色影格。選幀分析、參考幀背
 python scripts/execution_plan.py --plan work/execution.json extend --character-plan work/character/plan.json
 ```
 
-協調層隨階段寫回角色的參考、版面、Idle／空中基準與任務狀態，並在完成檢查與打包後登錄完成。素材包收錄本次動作實際使用的參考圖、姿態及影片輸入圖、提示詞、來源影片、全部來源影格、選中影格、透明成品影格、GIF 與影格表。
+協調層隨階段寫回角色的參考、版面、Idle／空中基準與任務狀態，並在完成檢查與打包後登錄完成。素材包依上述交付清單收錄，來源製作與分析的中間資料保留本機。
 
 在聊天中依下列順序交付本次要求的動作：
 

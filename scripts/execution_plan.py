@@ -133,19 +133,20 @@ class Plan:
                 if steps.get('anchor',{}).get('status')=='completed':
                     character['stances'][stance]['idle_frame'] = steps['anchor']['result']['files'][0]
             if state.get('status')=='completed':
-                result = steps['finish']['result']
-                assets = {'source_video':steps['video']['result']['videos'][0]['path'],
-                          'review':steps['finish']['review_file']}
+                active={s['operation']:steps[s['id']] for s in config['steps'] if s['id'] in steps}
+                result = active['jump_finish' if config.get('pipeline')=='jump' else 'finish']['result']
+                assets = {'source_video':active['video']['result']['videos'][0]['path'],
+                          'review':active['jump_finish' if config.get('pipeline')=='jump' else 'finish']['review_file']}
                 if config.get('pipeline')=='jump':
                     assets.update(airborne_profile=result['airborne_reference'],
-                        rise_zip=steps['package']['result']['rise']['zip'],
-                        fall_zip=steps['package']['result']['fall']['zip'],
+                        rise_zip=active['package']['result']['rise']['zip'],
+                        fall_zip=active['package']['result']['fall']['zip'],
                         rise_animation=str(Path(result['rise']['variants'][next(iter(result['rise']['variants']))]['sheet']).parents[1]/'variants.json'),
                         fall_animation=str(Path(result['fall']['variants'][next(iter(result['fall']['variants']))]['sheet']).parents[1]/'variants.json'))
                     character['airborne'][stance] = result['airborne_reference']
                 else:
                     assets['animation'] = result['result_file']
-                    assets['zip'] = steps['package']['result']['action']['zip']
+                    assets['zip'] = active['package']['result']['action']['zip']
                 task['artifacts'].update(assets)
         save(path,character)
 
@@ -219,14 +220,11 @@ class Plan:
         summary = read(arguments['summary'])
         from material_contract import requirements
         assets = self.state['tasks'][task]['assets']
-        files = {'materials/'+name: item['path'] for name,item in assets.items()
-                 if self.is_delivery_material(name)
-                 and '/analysis_masks/' not in name and '/source_masks/' not in name}
+        files = {'materials/'+name: item['path'] for name,item in assets.items()}
         required = requirements(self,task,assets,files)
-        if 'airborne_reference' in summary:
-            profile = Path(summary['airborne_reference'])
-            files.update({'alignment/airborne-reference.json': str(profile),
-                          'alignment/reference.png': str(profile.parent/'reference.png')})
+        files = {item['path']: files[item['path']] for item in required.values()}
+        from delivery_guide import write_guide
+        files['ComfyUI-instructions.txt'] = write_guide(self,task,required,stage_folder/'ComfyUI-instructions.txt',arguments['video'])
         phases = {phase: summary[phase] for phase in ('rise', 'fall')} if 'rise' in summary else {'action': summary}
         result = {}
         for phase, data in phases.items():
@@ -283,6 +281,8 @@ class Plan:
                                    if p.default is inspect.Parameter.empty and p.kind not in
                                    (inspect.Parameter.VAR_KEYWORD,inspect.Parameter.VAR_POSITIONAL)
                                    and arguments.get(k) is None]
+                        if operation=='geometry' and arguments.get('background_mode')=='stage' and arguments.get('ground_anchor') is None:
+                            missing.append('ground_anchor')
                         if (operation=='selection' and arguments.get('sampling_method')=='pose'
                                 and arguments.get('indices') is None and 'seconds' in missing):
                             missing.remove('seconds')
@@ -330,7 +330,9 @@ class Plan:
                         source_result=source_record.get('result',{})
                         approved_source=(source_result.get('review',{}).get('items',{}).get('pose',{}).get('status')=='pass'
                                          or bool(source_record.get('automatic_check')))
-                    if operation=='geometry' and approved_source and result.get('geometry_verification',{}).get('passed'):
+                    if (operation=='geometry' and approved_source
+                            and result.get('background_mode')!='stage'
+                            and result.get('geometry_verification',{}).get('passed')):
                         save(folder/'geometry-check.json',result['geometry_verification'])
                         record['automatic_check']=str((folder/'geometry-check.json').resolve())
                         required=[]
@@ -458,6 +460,11 @@ class Plan:
         from task_inputs import prepare_pose
         if self.state['tasks'].get(task,{}).get('steps',{}):raise ValueError('Prepare pose before executing reference task')
         return prepare_pose(self.config,task,values,self.workspace)
+
+    @exclusive
+    def prepare_end_pose(self, task, values):
+        from end_pose import prepare_end_pose
+        return prepare_end_pose(self,task,values)
 
     @exclusive
     def enable_camera(self, task, regions_file):
@@ -608,7 +615,12 @@ class Plan:
         if record['result_fingerprint']!=self.fingerprint(result):
             raise ValueError('Selection artifacts changed')
         paths=result['selected_frames'];durations=result['frame_durations_ms']
-        if not paths or len(paths)!=len(durations) or any(d<=0 or d%20 for d in durations):
+        playback=result.get('sampling',{}).get('playback')
+        if playback:
+            from equal_playback import validate
+            validate(playback,durations)
+        quantum=10 if playback else 20
+        if not paths or len(paths)!=len(durations) or any(d<=0 or d%quantum for d in durations):
             raise ValueError('Need existing selected frames and GIF-compatible timing')
         target=Path(output).resolve()
         if target.exists():raise ValueError('Use a new diagnostic output path')
@@ -618,6 +630,8 @@ class Plan:
         if any(frame.size!=frames[0].size for frame in frames):
             raise ValueError('Selection canvas sizes differ')
         target.parent.mkdir(parents=True,exist_ok=True)
+        from equal_playback import presentation
+        frames,durations=presentation(frames,durations,playback)
         frames[0].save(target,format='GIF',save_all=True,append_images=frames[1:],
                        duration=durations,loop=0,disposal=2,optimize=False)
         return {'preview':str(target),'frames':len(frames),'duration_ms':sum(durations),
@@ -664,7 +678,7 @@ def main():
     create.add_argument('--image-profile', default='.local/image-profile.json')
     create.add_argument('--video-profile', default='.local/profile.json')
     create.add_argument('--pose-provider',choices=('gpt_image','comfyui'),default='gpt_image')
-    create.add_argument('--background-mode',choices=('plain','preserve'),default='plain')
+    create.add_argument('--background-mode',choices=('stage','plain','preserve'),default='stage')
     provided = sub.add_parser('create-video')
     provided.add_argument('--video', required=True)
     provided.add_argument('--workspace', default='.')
@@ -680,6 +694,7 @@ def main():
     export=sub.add_parser('export-materials');export.add_argument('--task',nargs='+',required=True);export.add_argument('--output',required=True)
     request=sub.add_parser('request');request.add_argument('--file',required=True)
     pose=sub.add_parser('prepare-pose');pose.add_argument('--task',required=True);pose.add_argument('--file',required=True)
+    endpose=sub.add_parser('prepare-end-pose');endpose.add_argument('--task',required=True);endpose.add_argument('--file',required=True)
     camera=sub.add_parser('enable-camera');camera.add_argument('--task',required=True);camera.add_argument('--regions-file',required=True)
     display=sub.add_parser('display')
     display.add_argument('--output',required=True)
@@ -768,7 +783,7 @@ def main():
                 video = plan.config.get('video_profile') or next(s for s in first['steps'] if s['operation']=='video')['args']['profile']
                 image = next(s for s in first['steps'] if s['operation'] in ('finish','jump_finish'))['args']['image_profile']
                 generated = create(read(args.character_plan),plan.workspace,image,video,
-                                   plan.config.get('pose_provider','gpt_image'),plan.config.get('background_mode','plain'))
+                                   plan.config.get('pose_provider','gpt_image'),plan.config.get('background_mode','stage'))
                 existing = {t['id'] for t in plan.config['tasks']}
                 plan.config['tasks'].extend(t for t in generated['tasks'] if t['id'] not in existing)
                 save(plan.path,plan.config)
@@ -779,6 +794,8 @@ def main():
             result = plan.request(read(args.file))
         elif args.command == 'prepare-pose':
             result = plan.prepare_pose(args.task,read(args.file))
+        elif args.command == 'prepare-end-pose':
+            result = plan.prepare_end_pose(args.task,read(args.file))
         elif args.command == 'enable-camera':
             result = plan.enable_camera(args.task,args.regions_file)
         elif args.command == 'repair':

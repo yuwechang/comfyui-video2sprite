@@ -55,10 +55,7 @@ class CorrectionTests(unittest.TestCase):
                 packaged = delivery.package(root/'assets.json',root/'delivery.zip')
                 import zipfile
                 with zipfile.ZipFile(packaged['zip']) as archive:
-                    portable = json.loads(archive.read('variants/without_effects/animation.json'))
-                    self.assertEqual(portable['refinement'][0]['correction_prompt'],'corrections/000-prompt.txt')
-                    self.assertIn('variants/without_effects/corrections/000-prompt.txt',archive.namelist())
-                    self.assertNotIn(str(root),json.dumps(portable))
+                    self.assertFalse(any(n.endswith('.json') or 'corrections/' in n for n in archive.namelist()))
                 # A modified sheet is rejected before exporting source frames.
                 with Image.open(report['sheet']) as image:
                     changed = image.convert('RGBA')

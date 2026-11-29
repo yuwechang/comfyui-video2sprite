@@ -7,8 +7,8 @@ def ref(task, stage, key):
     return {'from':task+'.'+stage,'key':key}
 
 
-def create(character, workspace, image_profile, video_profile, pose_provider='gpt_image', background_mode='plain'):
-    if background_mode not in ('plain','preserve'):raise ValueError('Unknown background mode')
+def create(character, workspace, image_profile, video_profile, pose_provider='gpt_image', background_mode='stage'):
+    if background_mode not in ('stage','plain','preserve'):raise ValueError('Unknown background mode')
     tasks = []
     stances = list(character['stances'])
     first = stances[0]
@@ -21,6 +21,7 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
             'profile':image_profile,'image':None,'prompt_file':None,'job':root+'/pose'}}]
         if pose_provider=='gpt_image':
             steps=[{'id':'pose','operation':'pose_reference','args':{'manifest':root+'/pose/manifest.json'}}]
+            if background_mode=='stage':steps[0]['args']['require_transparent']=True
         elif pose_provider!='comfyui':raise ValueError('Unknown pose provider')
         if stance == first and background_mode=='plain':
             steps.append({'id':'standing','operation':'geometry','args':{
@@ -29,7 +30,8 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
                 'job':root+'/standing-job','output':'outputs/character/references/'+stance}})
         tasks.append({'id':identifier,'kind':'reference','stance':stance,'effect_type':'none','steps':steps,
                       'available_reference':character['reference']})
-    if any(item['entry_reference']=='prepared_stance' for item in character['tasks']):
+    if (any(item['entry_reference']=='prepared_stance' for item in character['tasks'])
+            or (background_mode=='stage' and not character['tasks'])):
         for stance in stances:
             identifier = stance+'-layout'
             root = 'work/character/references/'+stance
@@ -45,8 +47,12 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
                 if stance!=first:
                     depends.append(first+'-reference')
             else:
-                args.update(background_mode='preserve',subject_box=None,ground_anchor=None,bottom_ratio=.15)
+                args.update(background_mode=background_mode,subject_box=None,ground_anchor=None)
+                if background_mode=='stage':args.update(ground_margin=40,wall_offset=26,background_profile='.local/background-profile.json')
+                else:args['bottom_ratio']=.15
                 if stance!=first:
+                    if background_mode=='stage':
+                        args.pop('ground_margin',None);args.pop('wall_offset',None)
                     depends.append(first+'-layout')
                     args['reference_geometry'] = ref(first+'-layout','layout','metadata_file')
             tasks.append({'id':identifier,'kind':'reference','stance':stance,'depends_on':depends,'effect_type':'none',
@@ -69,11 +75,15 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
                 'side':character['side'],'video_profile':video_profile,
                 'image_profile':image_profile,
                 'job':root+'/layout-job','output':out+'/input'}})
-            if background_mode=='preserve':
+            if background_mode in ('stage','preserve'):
                 args=steps[-1]['args']
                 args.pop('standing_reference')
-                args.update(background_mode='preserve',subject_box=None,ground_anchor=None,bottom_ratio=.15)
+                args.update(background_mode=background_mode,subject_box=None,ground_anchor=None)
+                if background_mode=='stage':args.update(ground_margin=40,wall_offset=26,background_profile='.local/background-profile.json')
+                else:args['bottom_ratio']=.15
                 if stance!=first:
+                    if background_mode=='stage':
+                        args.pop('ground_margin',None);args.pop('wall_offset',None)
                     depends.append(idle_ids[first])
                     args['reference_geometry']=ref(idle_ids[first],'layout','metadata_file')
             input_image = ref(identifier,'layout','prepared')
@@ -94,6 +104,11 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
             'width':ref(layout_task,'layout','geometry.width'),
             'height':ref(layout_task,'layout','geometry.height'),
             'seconds':3,'seed':secrets.randbelow(2**48)}})
+        if background_mode=='stage':
+            steps[-1]['args']['keyframe_background']={
+                'profile':'.local/background-profile.json',
+                'job':root+'/keyframe-alpha-jobs','output':root+'/keyframe-inputs',
+                'contact_shadows':item.get('environment','ground')!='air'}
         steps.append({'id':'source','operation':'source','args':{
             'video':ref(identifier,'video','videos.0.path'),'output':root+'/source-review'}})
         select_args = {'video':ref(identifier,'video','videos.0.path'),'output':root+'/selection',
@@ -105,10 +120,8 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
             select_args.update(rise_start=None,apex=None,fall_end=None,roi=None,
                                rise_seconds=None,fall_seconds=None)
         else:
-            select_args.update(seconds=None,motion_type=item['motion_type'],
+            select_args.update(seconds=1,motion_type=item['motion_type'],
                 foreground={'profile':'.local/background-profile.json','job':root+'/analysis-alpha-jobs'})
-            if item['pipeline']=='standard' and item['motion_type']=='return_to_start':
-                select_args.update(seconds=1,playback_fps=25)
         steps.append({'id':'selection','operation':'jump_selection' if jump else 'selection','args':select_args})
         finish_args = {'selection_file':ref(identifier,'selection','selection_file'),
             'image_profile':image_profile,'prompt_file':None,'remove_effects_prompt_file':None,

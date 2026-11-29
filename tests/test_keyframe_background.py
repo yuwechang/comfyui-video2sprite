@@ -65,8 +65,12 @@ class BackgroundTests(unittest.TestCase):
             result=video(**kwargs,keyframe_background={'profile':'alpha.json','job':'masks','output':'normalized'})
             self.assertEqual(run.call_args.args[0].image2,'new-last.png')
             self.assertIn('keyframe_background',result)
+            normal.reset_mock()
+            video(**{**kwargs,'image2':None},keyframe_background={'profile':'alpha.json','job':'masks','output':'normalized'})
+            normal.assert_not_called()
+            self.assertEqual(run.call_args.args[0].image,'first.png')
 
-    def test_normalized_inputs_and_plate_are_required_delivery_materials(self):
+    def test_only_effective_generation_images_are_required_delivery_materials(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);paths=[]
             for i in range(9):
@@ -78,8 +82,8 @@ class BackgroundTests(unittest.TestCase):
                 resolve=lambda value:value)
             inventory={str(i):{'path':p,'sha256':digest(p)} for i,p in enumerate(paths)}
             files={str(i):p for i,p in enumerate(paths)}
-            self.assertEqual(len(requirements(plan,'a',inventory,files)),9)
-            files.pop('0')
+            self.assertEqual(len(requirements(plan,'a',inventory,files)),2)
+            files.pop('3')
             with self.assertRaisesRegex(ValueError,'Missing registered'):requirements(plan,'a',inventory,files)
 
 

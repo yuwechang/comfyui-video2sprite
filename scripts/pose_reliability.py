@@ -1,4 +1,4 @@
-"""Shared evidence checks and confidence-aware distances for pose research only."""
+"""Evidence checks and confidence-aware distances for production pose sampling."""
 import numpy as np
 
 JOINTS=(11,12,13,14,15,16,23,24,25,26,27,28,29,30,31,32)

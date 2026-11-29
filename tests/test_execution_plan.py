@@ -15,6 +15,23 @@ from plan_templates import ref, create
 
 
 class ExecutionTests(unittest.TestCase):
+    def test_selection_preview_accepts_equal_twelve_fps_and_preserves_total(self):
+        from equal_playback import build
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);paths=[]
+            for i in range(12):
+                path=root/f'{i}.png';Image.new('RGB',(24,24),(i*20,30,50)).save(path)
+                paths.append(str(path))
+            _,sampling=build(list(range(12)),[1]*12,1)
+            result={'selected_frames':paths,'sampling':sampling,'frame_durations_ms':sampling['frame_durations_ms']}
+            plan=execution.Plan.__new__(execution.Plan);plan.workspace=root
+            plan.state={'tasks':{'task':{'steps':{'selection':{'status':'review_pending',
+                'result':result,'result_fingerprint':'unchanged'}}}}}
+            plan.fingerprint=lambda value:'unchanged'
+            preview=execution.Plan.preview_selection.__wrapped__(plan,'task','selection',root/'preview.gif')
+            self.assertEqual(preview['duration_ms'],1000)
+            self.assertEqual(plan.state['tasks']['task']['steps']['selection']['status'],'review_pending')
+
     def test_explicit_research_indices_can_use_source_timing_without_reselection(self):
         from workflow_ops import selection
         with tempfile.TemporaryDirectory() as folder:
@@ -56,8 +73,7 @@ class ExecutionTests(unittest.TestCase):
                 'result':{'sampling':{'strategy':'explicit'}}}}}}},resolve=lambda value:value)
         self.assertEqual(requirements(plan,'task',{},{}),{})
         plan.state['tasks']['task']['steps']['selection']['result']['sampling']['strategy']='local_novelty'
-        with self.assertRaisesRegex(ValueError,'foreground/profile'):
-            requirements(plan,'task',{}, {})
+        self.assertEqual(requirements(plan,'task',{}, {}),{})
 
     def test_explicit_shared_json_material_is_registered(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -177,11 +193,10 @@ class ExecutionTests(unittest.TestCase):
                     self.assertTrue(any('prompt_file' in key for key in state['assets']))
                     archive_path = state['steps']['pack']['result']['action']['zip']
                     with zipfile.ZipFile(archive_path) as archive:
-                        self.assertIn('variants/clean/animation.json',archive.namelist())
+                        self.assertNotIn('variants/clean/animation.json',archive.namelist())
                         self.assertFalse(any('with_effects' in n for n in archive.namelist()))
-                        self.assertTrue(any('materials/' in n for n in archive.namelist()))
-                        if i:
-                            self.assertTrue(any('materials/dependency/' in n for n in archive.namelist()))
+                        self.assertIn('ComfyUI-instructions.txt',archive.namelist())
+                        self.assertFalse(any('materials/' in n for n in archive.namelist()))
 
     def test_preserve_background_template_uses_explicit_layout_without_standing_edit(self):
         import character_plan
@@ -239,7 +254,7 @@ class ExecutionTests(unittest.TestCase):
                 self.assertEqual(plan.run()['status'],'completed')
                 self.assertEqual(len(calls),3)
             with zipfile.ZipFile(root/'animation-0/delivery/action.zip') as archive:
-                self.assertIn('variants/clean/corrections/000-prompt.txt',archive.namelist())
+                self.assertNotIn('variants/clean/corrections/000-prompt.txt',archive.namelist())
 
     def test_no_automatic_visual_pass_and_no_skipping_required_items(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -322,8 +337,8 @@ class ExecutionTests(unittest.TestCase):
                 self.assertEqual(first.tobytes(),last.tobytes())
             for phase in ('rise','fall'):
                 with zipfile.ZipFile(root/'animation-0/delivery'/(phase+'.zip')) as archive:
-                    self.assertIn('variants/clean/animation.json',archive.namelist())
-                    self.assertIn('alignment/airborne-reference.json',archive.namelist())
+                    self.assertNotIn('variants/clean/animation.json',archive.namelist())
+                    self.assertNotIn('alignment/airborne-reference.json',archive.namelist())
 
     def test_native_character_plan_synced_only_after_reviews_and_package(self):
         import character_plan
@@ -335,8 +350,9 @@ class ExecutionTests(unittest.TestCase):
             config=json.loads(plan.path.read_text());config['character_plan']=str(native_path)
             task=config['tasks'][0];task.update(character_task='animation-0',stance='normal',pipeline='standard')
             task['steps'][-1]['id']='package'
+            (root/'video-profile.json').write_text(json.dumps({'generation':{'fps':20,'frame_min':1,'frame_step':1,'frame_offset':0,'length_unit':'frames'},'bindings':{},'workflow':{}}))
             task['steps'].insert(0,{'id':'video','operation':'video','args':{
-                'profile':'unused','image':str(root/'0.png'),'prompt_file':str(root/'prompt.txt'),'job':'unused',
+                'profile':str(root/'video-profile.json'),'image':str(root/'0.png'),'prompt_file':str(root/'prompt.txt'),'job':'unused',
                 'width':32,'height':32,'seconds':.2,'seed':11}})
             plan.path.write_text(json.dumps(config));plan=execution.Plan(plan.path);calls=[]
             with patch.dict(execution.OPERATIONS,video=lambda **kw:{'videos':[{'path':str(root/'source.mkv')}]}), \

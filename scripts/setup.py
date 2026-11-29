@@ -37,7 +37,8 @@ def check(url):
               'ffmpeg': executable('ffmpeg'), 'ffprobe': executable('ffprobe'),
               'packages': {name: importlib.util.find_spec(module) is not None
                            for name, module in [('Pillow', 'PIL'),
-                                                ('websocket-client', 'websocket')]}}
+                                                ('websocket-client', 'websocket'),
+                                                ('numpy', 'numpy')]}}
     try:
         info = fetch(url, '/system_stats')
         if not isinstance(info, dict) or 'system' not in info:

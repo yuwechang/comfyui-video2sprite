@@ -1,4 +1,4 @@
-"""Opt-in Y research: four automatic pose-keyframe prototypes, not production defaults."""
+"""Extract pose landmarks and select major poses for the production pipeline."""
 import argparse
 import hashlib
 import json
@@ -10,41 +10,8 @@ from pose_reliability import (JOINTS,input_quality,confidence_weights,weighted_s
                               EvidenceMetric,POLICY)
 
 
-
-def smooth(values,radius):
-    return np.asarray([np.mean(values[max(0,i-radius):min(len(values),i+radius+1)],axis=0)
-                       for i in range(len(values))])
-
-
-def otsu(values):
-    values=np.asarray(values,float)
-    if np.ptp(values)<1e-12:return float(values.max())
-    counts,edges=np.histogram(values,bins=min(64,max(8,len(values))))
-    centres=(edges[:-1]+edges[1:])/2
-    mass=np.cumsum(counts);moment=np.cumsum(counts*centres)
-    denominator=mass*(mass[-1]-mass)
-    score=np.divide((moment[-1]*mass-moment*mass[-1])**2,denominator,
-                    out=np.zeros_like(moment),where=denominator>0)
-    return float(centres[np.argmax(score)])
-
-
 def pose_distance(a,b):
     return np.linalg.norm(a-b,axis=-1).mean(axis=-1)
-
-
-def recursive_simplify(poses,times,tolerance):
-    chosen={0,len(poses)-1};trace=[]
-    def split(a,b):
-        if b<=a+1:return
-        t=(times[a+1:b]-times[a])/(times[b]-times[a])
-        prediction=poses[a][None]+t[:,None,None]*(poses[b]-poses[a])[None]
-        errors=pose_distance(poses[a+1:b],prediction)
-        i=a+1+int(np.argmax(errors));error=float(errors.max())
-        trace.append({'head':a,'tail':b,'candidate':i,'error':error})
-        if error>tolerance:
-            chosen.add(i);split(a,i);split(i,b)
-    split(0,len(poses)-1)
-    return sorted(chosen),trace
 
 
 def recursive_knee(poses,times,weights=None,appearance=None):
@@ -73,91 +40,11 @@ def recursive_knee(poses,times,weights=None,appearance=None):
     return chosen['indices'],states
 
 
-def local_peaks(signal):
-    return [i for i in range(1,len(signal)-1)
-            if signal[i]>signal[i-1] and signal[i]>=signal[i+1]]
-
-
-def curve_saliency(poses):
-    # Multiscale curvature prototypes: shared scales, no action-specific joints.
-    score=np.zeros(len(poses))
-    for width in (1,2,4):
-        for i in range(width,len(poses)-width):
-            left=poses[i]-poses[i-width];right=poses[i+width]-poses[i]
-            numerator=np.sum(left*right,axis=-1)
-            lengths=np.linalg.norm(left,axis=-1)*np.linalg.norm(right,axis=-1)
-            cosine=np.divide(numerator,lengths,out=np.ones_like(numerator),where=lengths>1e-12)
-            amount=np.minimum(np.linalg.norm(left,axis=-1),np.linalg.norm(right,axis=-1))
-            score[i]+=float(np.mean((1-np.clip(cosine,-1,1))*amount))/width
-    return [0]+[i for i in local_peaks(score) if score[i]>otsu(score)]+[len(poses)-1],score.tolist()
-
-
-def speed_minima(poses,times):
-    speed=np.r_[0,pose_distance(poses[1:],poses[:-1])/np.diff(times)]
-    prominence=np.zeros(len(poses))
-    for radius in (1,2,4):
-        filtered=smooth(speed,radius)
-        for i in local_peaks(-filtered):
-            left=filtered[max(0,i-2*radius):i]
-            right=filtered[i+1:min(len(poses),i+2*radius+1)]
-            if len(left) and len(right):
-                prominence[i]+=max(0,min(left.max(),right.max())-filtered[i])
-    return [0]+[i for i in local_peaks(prominence) if prominence[i]>otsu(prominence)]+[len(poses)-1],prominence.tolist()
-
-
-def temporal_clusters(poses,noise):
-    # BIC-penalized contiguous segmentation; representative is an actual medoid.
-    x=poses.reshape(len(poses),-1);n,d=x.shape
-    prefix=np.vstack((np.zeros(d),np.cumsum(x,axis=0)))
-    squares=np.r_[0,np.cumsum(np.sum(x*x,axis=1))]
-    variance=max(noise**2/2,1e-12);penalty=d*np.log(max(n,2))
-    cost=np.full(n+1,np.inf);cost[0]=-penalty;previous=np.zeros(n+1,int)
-    for b in range(1,n+1):
-        for a in range(b):
-            total=prefix[b]-prefix[a]
-            sse=max(0,squares[b]-squares[a]-np.sum(total*total)/(b-a))
-            value=cost[a]+sse/variance+penalty
-            if value<cost[b]:cost[b]=value;previous[b]=a
-    representatives={0,n-1};segments=[];b=n
-    while b:
-        a=int(previous[b]);part=poses[a:b]
-        distances=np.asarray([pose_distance(part,p).sum() for p in part])
-        candidates=np.flatnonzero(np.isclose(distances,distances.min()))
-        index=a+int(min(candidates,key=lambda i:abs(i-(b-a-1)/2)))
-        if not any(a<=j<b and pose_distance(poses[index],poses[j])<=1e-12 for j in representatives):
-            representatives.add(index)
-        segments.append([a,b,index]);b=a
-    return sorted(representatives),list(reversed(segments))
-
-
-def benchmark(poses,times,weights=None,appearance=None):
-    filtered=smooth(poses,1)
-    reliable_filtered=filtered if weights is None else weighted_smooth(poses,weights)
-    metric=EvidenceMetric(reliable_filtered,weights,appearance) if weights is not None else None
-    noise=float(np.median(pose_distance(poses,filtered)))
-    residual=pose_distance(poses,filtered)
-    tolerance=float(np.median(residual)+3*np.median(np.abs(residual-np.median(residual))))
-    tolerance=max(tolerance,1e-8)
-    methods={};routines={
-        'recursive_trajectory':lambda:recursive_simplify(filtered,times,tolerance),
-        'recursive_automatic_knee':lambda:recursive_knee(reliable_filtered,times,weights,appearance),
-        'multiscale_saliency':lambda:curve_saliency(filtered),
-        'speed_minima':lambda:speed_minima(filtered,times),
-        'temporal_clusters':lambda:temporal_clusters(filtered,noise)}
-    for name,routine in routines.items():
-        start=time.perf_counter();indices,trace=routine();errors=[]
-        for a,b in zip(indices,indices[1:]):
-            for i in range(a,b+1):
-                t=(times[i]-times[a])/(times[b]-times[a])
-                if name=='recursive_automatic_knee' and weights is not None:
-                    errors.append(float(metric.interpolation(a,b,i,t)))
-                else:errors.append(float(pose_distance(filtered[i],(1-t)*filtered[a]+t*filtered[b])))
-        methods[name]={'indices':indices,'count':len(indices),'seconds':time.perf_counter()-start,
-            'max_pose_reconstruction_error':max(errors,default=0),
-            'mean_pose_reconstruction_error':float(np.mean(errors)),'trace':trace}
-    return {'noise':noise,'recursive_tolerance':tolerance,'methods':methods,
-            'prototypes_not_exact_paper_reproductions':True,
-            'reconstruction_is_numeric_diagnostic_not_sprite_playback':True}
+def select_major(poses,times,weights=None,appearance=None):
+    filtered=weighted_smooth(poses,weights) if weights is not None else np.asarray([
+        np.mean(poses[max(0,i-1):min(len(poses),i+2)],axis=0) for i in range(len(poses))])
+    indices,trace=recursive_knee(filtered,times,weights,appearance)
+    return {'major':{'indices':indices,'count':len(indices),'trace':trace}}
 
 
 def main():
@@ -212,7 +99,7 @@ def main():
     quality=input_quality(positions,visibility,args.start,args.end,appearance)
     if not quality['passed']:
         report={'status':'input_rejected','quality':quality,'source_signature':signature}
-        (folder/'benchmark.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
+        (folder/'major-poses.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
         print(json.dumps({'status':'input_rejected','quality':quality}));return
     # One constant scale retains global movement and natural height changes.
     left_shoulder=JOINTS.index(11);left_hip=JOINTS.index(23)
@@ -229,18 +116,18 @@ def main():
         scale=float(np.median(spans)) if spans else 1.0
         scale_source='visible_joint_extent' if spans else 'appearance_only'
     if scale<=0:raise ValueError('Invalid pose scale')
-    report=benchmark(positions/scale,np.asarray(data['times']),confidence_weights(visibility),appearance)
+    report=select_major(positions/scale,np.asarray(data['times']),confidence_weights(visibility),appearance)
     report.update(quality=quality,reliability_policy=POLICY,common_scale=scale,scale_source=scale_source,
                   appearance_contract=appearance_contract,
-                  confidence_aware_methods=['recursive_automatic_knee'])
+                  method='recursive_automatic_knee')
     report.update(source_start=args.start,source_end=args.end,pose_extraction_seconds=time.perf_counter()-started,
         min_visibility=float(visibility.min()),low_visibility_fraction=float((visibility<.5).mean()),
         per_joint_min_visibility={str(j):float(visibility[:,i].min()) for i,j in enumerate(JOINTS)},
         manual_frame_selection=False,source_signature=signature)
-    for result in report['methods'].values():result['source_indices']=[args.start+i for i in result['indices']]
-    (folder/'benchmark.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
-    print(json.dumps({'report':str(folder/'benchmark.json'),'low_visibility_fraction':report['low_visibility_fraction'],
-        'methods':{name:{k:v for k,v in row.items() if k not in ('trace','indices')} for name,row in report['methods'].items()}}))
+    report['major']['source_indices']=[args.start+i for i in report['major']['indices']]
+    (folder/'major-poses.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
+    print(json.dumps({'report':str(folder/'major-poses.json'),'low_visibility_fraction':report['low_visibility_fraction'],
+        'major_indices':report['major']['source_indices']}))
 
 
 if __name__=='__main__':main()

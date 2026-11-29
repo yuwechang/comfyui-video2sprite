@@ -115,8 +115,12 @@ def align(selection_file, regions_file, output, max_shift=32, max_disagreement=3
     original=[]
     for im in baseline:
         canvas=Image.new('RGBA',aligned[0].size);canvas.paste(im,(0,padding[0]));original.append(canvas)
-    result['original_preview']=preview(original,durations,folder/'original.gif')
-    result['corrected_preview']=preview(aligned,durations,folder/'corrected.gif')
+    from equal_playback import presentation
+    playback=data.get('sampling',{}).get('playback')
+    original,preview_durations=presentation(original,durations,playback)
+    aligned_preview,_=presentation(aligned,durations,playback)
+    result['original_preview']=preview(original,preview_durations,folder/'original.gif')
+    result['corrected_preview']=preview(aligned_preview,preview_durations,folder/'corrected.gif')
     save(folder/'selection.json',result)
     return {**result,'selection_file':str(folder/'selection.json')}
 

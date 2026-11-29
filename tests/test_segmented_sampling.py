@@ -77,7 +77,7 @@ class SegmentedTests(unittest.TestCase):
         clock=FrameClock(range(12),12)
         with patch('select_segment.features',return_value=([pose(2),pose(20),pose(32)],1)), \
              patch('frame_sampling.FrameClock.read',return_value=clock):
-            with self.assertRaisesRegex(ValueError,'Too many images'):
+            with self.assertRaisesRegex(ValueError,'GIF time resolution'):
                 sample_video('source',9,11,motion_type='hold_end_pose',lead_start=0,seconds=.08)
 
 

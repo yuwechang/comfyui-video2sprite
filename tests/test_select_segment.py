@@ -8,7 +8,7 @@ from unittest.mock import patch
 from PIL import Image,ImageDraw
 
 sys.path.insert(0,str(Path(__file__).parents[1]/'scripts'))
-from select_segment import locate,select
+from select_segment import locate,select,first_pose_return
 
 
 def pose(x):
@@ -18,6 +18,18 @@ def pose(x):
 
 
 class SegmentTests(unittest.TestCase):
+    def test_closing_visit_starts_before_best_late_match(self):
+        # Large static body with small residual changes: three closing poses,
+        # rather than only the final, most exact match.
+        distances=[0,.04,.12,.25,.20,.12,.074,.075,.055]
+        tail,limit=first_pose_return(0,8,3,4,lambda a,b:distances[b])
+        self.assertEqual(tail,6)
+        self.assertEqual(limit,.08)
+
+    def test_closing_visit_does_not_cross_departure_or_motion_peak(self):
+        distances=[0,.03,.04,.25,.18,.10,.04]
+        self.assertEqual(first_pose_return(0,6,3,4,lambda a,b:distances[b])[0],6)
+
     @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg required')
     def test_fast_loop_preserves_source_frame_phase_returns(self):
         # A six-frame cycle at 24 FPS loses alternate phases at 12 FPS.
@@ -51,7 +63,7 @@ class SegmentTests(unittest.TestCase):
         self.assertEqual(result['status'],'selected')
         self.assertEqual(result['end'],8)
 
-    def test_loop_excludes_matching_tail(self):
+    def test_loop_source_interval_excludes_return_observation(self):
         images=[pose(x) for x in [4,4,4,8,12,16,20,16,12,8,4,8,12,16,20,16,12,8,4]]
         result=locate(images,'loop',count=6,stable_threshold=.01)
         self.assertEqual(result['status'],'selected')
@@ -161,12 +173,14 @@ class SegmentTests(unittest.TestCase):
             subprocess.run(['ffmpeg','-v','error','-framerate','12','-i',str(root/'%03d.png'),
                             '-c:v','ffv1',str(root/'source.mkv')],check=True)
             with patch.object(Path,'read_text',side_effect=AssertionError('No frontend metadata')):
-                result=spritesheet.prepare(root/'source.mkv',root/'out',None,6,None,None,
+                result=spritesheet.prepare(root/'source.mkv',root/'out',None,None,None,None,
                                             .6,False,motion_type='loop')
             selected=result['automatic_selection']
             self.assertEqual(selected['end'],selected['matching_tail']-1)
             self.assertLess(max(result['sample_indices']),selected['matching_tail'])
-            self.assertEqual(len(result['sample_indices']),6)
+            self.assertLessEqual(result['sampling']['selection']['max_reconstruction_error'],.750001)
+            self.assertTrue(set(result['sampling']['playback']['primary_source_indices']).issubset(result['sample_indices']))
+            self.assertEqual(result['sampling']['playback']['seconds'],.6)
 
 
 if __name__=='__main__':unittest.main()

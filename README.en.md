@@ -18,19 +18,32 @@ Upload a character reference and describe a movement to create a 2D game animati
 
 ![Backward knockdown · GIF preview](examples/right-facing-knockdown/preview.gif)
 
+## One workflow, three action types
+
 ```mermaid
 flowchart TD
-    N0["Install the skill and check ComfyUI, workflows and BiRefNet"] --> N1
-    N1["Upload a character reference, describe the action and confirm the base size"] --> N2
-    N2["Reuse an approved pose or generate and approve a new one"] --> N3
-    N3["Set scale, ground contact and room for motion"] --> N4
-    N4["Prepare the actual reference frames and prompt, then generate video in ComfyUI"] --> N5
-    N5["Use BiRefNet masks to analyze the source, select a segment and frames, and assign timing"] --> N6
-    N6["Check motion and scale, revisiting the source or selection if needed"] --> N7
-    N7["Refine selected frames as needed, then remove the background, align and crop"] --> N8
-    N8["Make the sprite sheet, GIF and playback data, then review the results"] --> N9
-    N9["Verify the ZIP and deliver video, GIF, sprite sheet and ZIP in order"]
+    N0["Upload the character and describe the action<br/>Confirm the base size"] --> N1
+    N1["Approve a normal or combat starting pose<br/>Reuse or generate the first frame"] --> N2
+    N2["Set character scale and placement<br/>Leave room for the movement"] --> N3
+    N3["Generate the action video in local ComfyUI"] --> N4
+    N4["Select the segment and frames by action type<br/>Preview and check the movement"] --> N5
+    N5["Clean selected frames when needed<br/>Remove the background and make GIF and sheet"] --> N6
+    N6["Approve and receive<br/>Source video, GIF, sprite sheet and ZIP"]
 ```
+
+By default, GPT Image prepares the character pose and Python places it on a fixed wall-and-floor background. Sole contact and bottom ground space use shared settings independent of character height or crouching. Space above and to either side can expand for the action. The program fixes the wall–floor boundary instead of relying on image prompts.
+
+All three types share this workflow. Segment selection, frame selection and ending behavior differ. Describe the movement; Codex determines the appropriate type.
+
+| Action type | Examples | How it is handled |
+| --- | --- | --- |
+| Loop `loop` | Walking, running, breathing, looping slides | Select one complete cycle with a natural return to its beginning. Exclude a duplicate closing pose to avoid a pause at the seam. Repeat continuously in the game. |
+| Return to start `return_to_start` | Punches or kicks that recover after the strike | Keep the starting pose, full action and first valid return pose. Play once and return to the starting state, retaining the recovery. |
+| Hold end pose `hold_end_pose` | Falling down or sitting without returning | Keep the full main action through the final pose. Process a separate lead-in separately when present, then join it into the complete animation. Play once and hold the last frame in the game. |
+
+If a hold-end-pose video repeatedly misses the intended ending, create and approve an end frame and regenerate using start and end frames. An end frame is optional.
+
+All three use adaptive frame selection and default to one second: a final sequence of N frames plays at N FPS with equal frame durations. Repeated frames express longer holds. GIFs repeat for preview; game playback follows the behavior in the table.
 
 ## Installation and setup
 
@@ -46,7 +59,7 @@ Choose 128, 256, 512, or a custom base character size. Codex asks if it is missi
 
 ## Workflow and ZIP contents
 
-One ZIP per action contains the character reference, pose image, actual video inputs and prompts, source video, all original frames, selected frames, transparent PNGs, GIF, and sprite sheet. Standalone alpha masks stay in the workspace. Ground actions that return to the starting pose default to about one second at 25 FPS. Read `playback.fps` and `playback.sequence` from `variants/clean/animation.json` to play the zero-based sprite cells in order.
+Each action ZIP includes the source video, GIF, sprite sheet, transparent final frames and playback data, every original source frame, and the actual generation input images (last frame only when used). A ComfyUI instructions TXT explains image input locations, prompts and source video length settings. A selection TXT maps every PNG cell to its original source frame. Workflow configurations, masks and intermediate analysis stay in the workspace. Loops, return-to-start actions, and hold-end-pose actions default to one second. An adaptive sequence of N slots plays at N FPS with equal slot durations; repeated cell references represent holds. GIF previews use the same sequence with format timing quantization. Playback order, source frame numbers and FPS are listed in the selection TXT. JSON files stay in the workspace and are not included in the ZIP.
 
 ## Troubleshooting
 

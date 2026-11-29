@@ -76,6 +76,7 @@ def missing_inputs(config,state):
             if step['operation']=='geometry' and step.get('args',{}).get('stage','layout')=='layout':
                 required.add('side')
                 if step['args'].get('background_mode')=='preserve':required.update(('subject_box','ground_anchor'))
+                if step['args'].get('background_mode')=='stage':required.add('ground_anchor')
             if step['operation']=='selection' and step.get('args',{}).get('sampling_method')=='pose':
                 if step['args'].get('indices') is None:required.discard('seconds')
                 if not (step['args'].get('pose') or {}).get('model'):required.add('pose.model')

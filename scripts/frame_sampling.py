@@ -264,44 +264,9 @@ def lead_samples(images, clock, a, b, ticks, refresh_ms, key_images=None):
     return dict(indices=indices, ticks=durations, static=static, refresh_ms=refresh_ms)
 
 
-def fixed_playback(images, indices, clock, start, end, seconds, fps, timing):
-    """Allocate fixed-rate slots, adding distinct source poses within each time bin."""
-    if type(fps) is not int or fps <= 0 or 1000 % (fps * QUANTUM_MS):
-        raise ValueError('Playback FPS must produce a whole number of 20 ms ticks per frame')
-    beat = 1000 // fps
-    slot_count = max(len(indices), round(seconds * fps))
-    weights, assignment = pose_timing(images, indices, clock, start, end)
-    slots = allocate_ticks(weights, slot_count)
-    motion = AdaptiveScorer(images)
-    frames, durations, sequence = [], [], []
-    for representative, budget, (left, right) in zip(indices, slots, assignment['source_bins']):
-        chosen = [representative]
-        while len(chosen) < budget:
-            score, index = max(
-                ((min(motion.distance(i-start, kept-start) for kept in chosen), i)
-                 for i in range(left, right) if i not in chosen),
-                default=(0, representative))
-            if score <= .18:
-                break
-            chosen.append(index)
-        chosen.sort()
-        boundaries = [clock.boundary(left)] + [
-            (clock.center(a) + clock.center(b)) / 2 for a,b in zip(chosen, chosen[1:])
-        ] + [clock.boundary(right)]
-        counts = allocate_ticks([b-a for a,b in zip(boundaries,boundaries[1:])], budget)
-        for index, repeats in zip(chosen, counts):
-            sequence.extend([len(frames)] * repeats)
-            frames.append(index)
-            durations.append(repeats * beat)
-    timing.update(frame_durations_ms=durations,
-                  playback={'fps':fps, 'sequence':sequence, 'primary_source_indices':indices},
-                  timing_assignment=assignment)
-    return frames, slot_count / fps
-
-
 def sample_video(video, start, end, count=None, motion_type=None, loop=False,
                  seconds=None, quality='compact', lead_start=None, lead_refresh_ms=160,foreground=None,
-                 sampling_method='novelty', playback_fps=None):
+                 sampling_method='novelty'):
     """Explicit A=lead_start, B=start, D=end; only hold_end_pose may have X."""
     from spritesheet import sample_indices
     if quality not in PROFILES:
@@ -311,14 +276,36 @@ def sample_video(video, start, end, count=None, motion_type=None, loop=False,
         raise ValueError('Unknown motion type')
     if lead_start is not None and (motion_type != 'hold_end_pose' or not 0 <= lead_start <= start):
         raise ValueError('lead_start requires hold_end_pose and 0 <= A <= B')
-    if motion_type not in ('return_to_start', 'hold_end_pose'):
+    if motion_type is None:
         count = min(8, end-start+1) if count is None else count
         return sample_indices(start, end, count, loop), {'strategy': 'uniform'}
-    if seconds is None:
-        raise ValueError('Adaptive sampling requires playback seconds')
+    seconds = 1 if seconds is None else seconds
     from select_segment import features
     images, _ = features(video, start, end, full_rate=True,
-                         subject_only=motion_type=='return_to_start',foreground=foreground)
+                         subject_only=motion_type in ('return_to_start','loop'),foreground=foreground,
+                         horizontal_background=motion_type=='loop')
+    if motion_type == 'loop':
+        if sampling_method != 'novelty':
+            raise ValueError('Loop uses circular novelty sampling')
+        from loop_sampling import select
+        from equal_playback import from_sequence
+        clock=FrameClock.read(video)
+        durations=[float(clock.boundary(i+1)-clock.boundary(i)) for i in range(start,end+1)]
+        chosen,selection=select(images,durations,PROFILES[quality],seconds,count)
+        endpoint=selection['endpoint_exclusion']
+        for key in ('first','last','removed_source_index','remaining_last'):
+            if key in endpoint:endpoint[key]+=start
+        endpoint['index_space']='source_video_frame'
+        sequence=[start+i for i in chosen['source_sequence']]
+        indices,playback=from_sequence(sequence,seconds)
+        playback['playback'].update(source_phase_offset=chosen['phase'],count_basis='quality_constrained_circular_knee')
+        selection['indices']=[i-start for i in indices]
+        return indices,dict(strategy='circular_equal_clock',quality=quality,selection=selection,
+            timing_assignment=dict(method=selection['method'],phase_origin_offset=chosen['phase'],
+                clock_mode=selection['clock_mode'],endpoint_exclusion=selection['endpoint_exclusion'],
+                error_scope=selection.get('error_scope','adaptive_selection'),
+                max_reconstruction_error=chosen['max_error'],virtual_endpoint_exported=False),
+            analysis_frames=len(images),review_required=True,**playback)
     anchors=extent_anchors(images) if motion_type=='return_to_start' and sampling_method=='novelty' else []
     clock = FrameClock.read(video)
     scorer=(AdaptiveScorer(images) if sampling_method=='novelty' else
@@ -327,29 +314,31 @@ def sample_video(video, start, end, count=None, motion_type=None, loop=False,
     selection['method']=sampling_method
     selection['extent_anchors']=anchors
     y = [start + i for i in selection['indices']]
-    clock = FrameClock.read(video)
     a = start if lead_start is None else lead_start
-    fixed = playback_fps is not None and motion_type == 'return_to_start'
-    budget = phase_budget(clock, a, start, end,
-                          max(seconds, len(y) * QUANTUM_MS / 1000) if fixed else seconds)
+    budget = phase_budget(clock, a, start, end, seconds)
     weights,timing_assignment=pose_timing(images,y,clock,start,end)
-    yticks = allocate_ticks(weights, budget['y_ticks'])
     x = dict(indices=[], ticks=[])
     if a < start:
         # Decode only the selected X interval as numeric features, never image-edit all source frames.
         xi, _ = features(video, a, start, full_rate=True,foreground=foreground)
         x = lead_samples(xi[:-1], clock, a, start, budget['x_ticks'], lead_refresh_ms, key_images=xi)
     indices = x['indices'] + y
-    durations = [t * QUANTUM_MS for t in x['ticks'] + yticks]
-    if indices != sorted(set(indices)) or sum(durations) != budget['actual_total_ms']:
-        raise ValueError('Invalid segmented sampling timeline')
+    if indices != sorted(set(indices)):
+        raise ValueError('Invalid segmented sampling order')
     report = dict(strategy='segmented_novelty' if a < start else 'local_novelty',
                   quality=quality, analysis_frames=len(images), analysis_size=list(images[0].size),
-                  selection=selection, phases=dict(a=a, b=start, d=end, x=x, y=dict(indices=y, ticks=yticks)),
+                  selection=selection, phases=dict(a=a, b=start, d=end, x=x, y=dict(indices=y,source_weights_seconds=list(map(float,weights)))),
                   source_timestamps_seconds=[float(clock.boundary(i)) for i in indices],
-                  budget=budget, frame_durations_ms=durations, review_required=True,
+                  budget=budget, review_required=True,
                   timing_assignment=timing_assignment,
                   lead_review_required=motion_type == 'hold_end_pose' and lead_start is None)
-    if fixed:
-        indices, _ = fixed_playback(images, indices, clock, start, end, seconds, playback_fps, report)
+    all_images = xi[:-1] + images if a < start else images
+    xtotal=float(clock.boundary(start)-clock.boundary(a))
+    xweights=[tick/sum(x['ticks'])*xtotal for tick in x['ticks']]
+    from equal_playback import build
+    bins=[None]*len(x['indices'])+timing_assignment['source_bins']
+    indices,playback=build(indices,(xweights if a<start else [])+weights,seconds,
+        images=all_images,start=a,bins=bins,phases=report['phases'],clock=clock)
+    report.update(playback)
+    report['source_timestamps_seconds']=[float(clock.boundary(i)) for i in indices]
     return indices, report

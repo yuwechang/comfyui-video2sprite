@@ -70,4 +70,4 @@ python scripts/airborne_pipeline.py action source.mp4 --reference-profile output
 
 Refine 後對照無特效成品、來源及定位結果，檢查姿勢、腰部位置與角色細節。來源缺少所需結束姿態時，回報來源品質問題。交付來源影片、無特效 GIF、影格表與素材包。跳躍的上升與下落各有 GIF、影格表及對應素材包。GIF 均無限重播。
 
-用共用打包腳本分別打包各段，每段 manifest 的 `animations` 依實際特效列出 clean 或有／無特效兩份 `animation.json`；清單額外明確列出實際使用的空中 profile 及其參考 PNG，兩檔放在同一封存資料夾以保持相對路徑可用。兩版實際 Refine 及逐格修正提示詞由各版報告自動封存，另收錄定位報告及必要的人工修正 JSON。`jump.json` 是本機摘要，不直接當成已可攜的封存報告。
+用共用打包腳本分別打包各段，每段 manifest 的 animations 使用 clean。依[交付清單](execution.md#文件接續追加及交付)收錄來源影片、完整來源逐幀圖片、生成用輸入圖、ComfyUI 操作 TXT、影格選取說明 TXT 與成品。空中 profile、定位報告、Refine／修正提示詞及 jump.json 保留本機，不加入 ZIP。本機 animation.json 保留錨點、空中定位與播放資料；ZIP 不收錄 JSON，播放與選幀資訊寫入 TXT。

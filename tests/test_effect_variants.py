@@ -169,14 +169,9 @@ class EffectVariantTests(unittest.TestCase):
                 self.assertIsNone(archive.testzip())
                 self.assertEqual(len([n for n in archive.namelist() if n.startswith('frames/all/')]), 4)
                 for name in pipeline.EFFECT_VARIANTS:
-                    path = f'variants/{name}/animation.json'
-                    report = json.loads(archive.read(path))
-                    self.assertNotIn(str(root), json.dumps(report))
-                    for field in ('sheet', 'preview', 'refinement_prompt'):
-                        self.assertIn(f'variants/{name}/'+report[field], archive.namelist())
-                    for p in report['final_frames']:
-                        import posixpath
-                        self.assertIn(posixpath.normpath(f'variants/{name}/'+p), archive.namelist())
+                    self.assertIn(f'variants/{name}/spritesheet.png',archive.namelist())
+                    self.assertIn(f'variants/{name}/preview.gif',archive.namelist())
+                    self.assertFalse(any(n.endswith('.json') for n in archive.namelist()))
                     self.assertIn(f'frames/{name}/final/000.png', archive.namelist())
                 self.assertNotEqual(archive.read('frames/with_effects/final/000.png'),
                                     archive.read('frames/without_effects/final/000.png'))

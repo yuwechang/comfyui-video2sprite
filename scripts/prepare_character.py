@@ -15,14 +15,16 @@ def pixel_values(image):
     return modern() if modern else image.getdata()
 
 
-def layout(side, multiple_x=32, multiple_y=32, expand_horizontal=0, expand_top=0, expand_bottom=0, bottom_ratio=.15):
+def layout(side, multiple_x=32, multiple_y=32, expand_horizontal=0, expand_top=0, expand_bottom=0, bottom_ratio=.15, ground_margin=None):
     if min(side, multiple_x, multiple_y) <= 0:
         raise ValueError('Base side and alignment must be positive')
     if any(type(level) is not int or level < 0 for level in (expand_horizontal, expand_top, expand_bottom)):
         raise ValueError('Expansion levels must be nonnegative integers')
     if not math.isfinite(bottom_ratio) or bottom_ratio<0:
         raise ValueError('Bottom ratio must be finite and nonnegative')
-    bottom = math.ceil(side * bottom_ratio + expand_bottom * side / 4)
+    if ground_margin is not None and (not math.isfinite(ground_margin) or ground_margin<=0):
+        raise ValueError('Ground margin must be positive')
+    bottom = math.ceil(ground_margin if ground_margin is not None else side * bottom_ratio + expand_bottom * side / 4)
     width = math.ceil((2 * side + 2 * expand_horizontal * side / 4) / multiple_x) * multiple_x
     height = math.ceil((1.5 * side + bottom + expand_top * side / 4) / multiple_y) * multiple_y
     left = (width - side) // 2
@@ -36,10 +38,10 @@ def layout(side, multiple_x=32, multiple_y=32, expand_horizontal=0, expand_top=0
 
 
 def generation_layout(target_side, source_side, multiple_x=32, multiple_y=32,
-                      expand_horizontal=0, expand_top=0, max_pixels=1_000_000, expand_bottom=0, bottom_ratio=.15):
+                      expand_horizontal=0, expand_top=0, max_pixels=1_000_000, expand_bottom=0, bottom_ratio=.15, ground_margin=None):
     if not math.isfinite(max_pixels) or max_pixels <= 0:
         raise ValueError('Maximum generation pixels must be positive')
-    logical = layout(target_side, 1, 1, expand_horizontal, expand_top, expand_bottom,bottom_ratio)
+    logical = layout(target_side, 1, 1, expand_horizontal, expand_top, expand_bottom,bottom_ratio,ground_margin)
     ideal = max(target_side, source_side) / target_side
     scale = min(ideal, math.sqrt(max_pixels / (logical['width'] * logical['height'])))
     # Quantise the character frame once; alignment padding does not change its scale.
@@ -383,6 +385,9 @@ def prepare(args):
             prior_path = sidecar
     prior = json.loads(Path(prior_path).read_text(encoding='utf-8')) if prior_path else None
     mode=getattr(args,'background_mode',None) or (prior or {}).get('background_mode','plain')
+    if mode=='stage':
+        from stage_background import prepare as prepare_stage
+        return prepare_stage(args,prior)
     if mode=='preserve':return prepare_background(args,prior)
     previous_geometry = prior['geometry'] if prior else None
     if previous_geometry and previous_geometry.get('target_side', previous_geometry['side']) != args.side:
@@ -478,7 +483,10 @@ def main():
     parser.add_argument('--expand-top', type=int, help='Total extra S/4 levels above')
     parser.add_argument('--expand-bottom', type=int, help='Total extra S/4 levels below')
     parser.add_argument('--bottom-ratio',type=float,help='Sole-to-bottom distance as a fraction of base side; default 0.15')
-    parser.add_argument('--background-mode',choices=('plain','preserve'))
+    parser.add_argument('--background-mode',choices=('stage','plain','preserve'))
+    parser.add_argument('--ground-margin',type=float,help='Fixed stage sole-to-bottom distance in output-scale pixels')
+    parser.add_argument('--wall-offset',type=float,help='Fixed stage boundary height above the sole line in output-scale pixels')
+    parser.add_argument('--background-profile',help='Character Alpha extraction for opaque stage references')
     parser.add_argument('--subject-box',type=int,nargs=4,metavar=('X0','Y0','X1','Y1'))
     parser.add_argument('--ground-anchor',type=float,nargs=2,metavar=('X','Y'))
     parser.add_argument('--preparation', help='Previous frontend preparation.json for an existing canvas')

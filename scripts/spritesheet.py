@@ -215,6 +215,13 @@ def prepare_frames(frames, indices, output, max_side, seconds, loop=False, toler
 
 
 def playback_timings(seconds, count, sampling=None):
+    if sampling and 'playback' in sampling:
+        from equal_playback import validate
+        durations=sampling['frame_durations_ms']
+        validate(sampling['playback'],durations)
+        if len(durations)!=count or not math.isclose(sampling['playback']['seconds'],seconds):
+            raise ValueError('Frame durations differ from equal playback')
+        return durations
     if sampling and 'frame_durations_ms' in sampling:
         from source_clock import total_ticks, QUANTUM_MS
         durations = sampling['frame_durations_ms']
@@ -261,12 +268,19 @@ def finish(processed_sheet, report, output):
     durations = report.get('frame_durations_ms')
     if durations is None:
         durations = timings(report['requested_seconds'], len(frames))
-    from source_clock import total_ticks, QUANTUM_MS
-    if (len(durations) != len(frames) or any(type(d) is not int or d < QUANTUM_MS or d % QUANTUM_MS for d in durations)
-            or sum(durations) != total_ticks(report['requested_seconds']) * QUANTUM_MS):
-        raise ValueError('Frame durations must match frame count and requested total on the 20 ms grid')
+    playback=report.get('sampling',{}).get('playback')
+    if playback:
+        from equal_playback import validate
+        validate(playback,durations)
+    else:
+        from source_clock import total_ticks, QUANTUM_MS
+        if (len(durations) != len(frames) or any(type(d) is not int or d < QUANTUM_MS or d % QUANTUM_MS for d in durations)
+                or sum(durations) != total_ticks(report['requested_seconds']) * QUANTUM_MS):
+            raise ValueError('Frame durations must match frame count and requested total on the 20 ms grid')
+    from equal_playback import presentation
+    preview,preview_durations=presentation(preview,durations,playback)
     preview[0].save(gif_path, save_all=True, append_images=preview[1:],
-                    duration=durations, disposal=2, transparency=255,
+                    duration=preview_durations, disposal=2, transparency=255,
                     background=255, optimize=False, loop=0)
     with Image.open(gif_path) as gif:
         if gif.info.get('loop') != 0:
@@ -296,7 +310,7 @@ def main():
     parser.add_argument('--max-side', type=int, help='Optional cap on the final cropped cell')
     parser.add_argument('--scale', type=float, default=1, help='Uniform frame scale before common crop')
     parser.add_argument('--background-tolerance', type=int, default=32)
-    parser.add_argument('--count', type=int, help='Explicit Y count; default adaptive for single actions, 8 for loops')
+    parser.add_argument('--count', type=int, help='Explicit count (loop: playback slots; actions: primary poses); default adaptive')
     parser.add_argument('--quality', choices=('compact', 'balanced', 'smooth'), default='compact')
     parser.add_argument('--lead-start', type=int, help='Meaningful X start A before hold_end_pose main start B')
     parser.add_argument('--lead-refresh-ms', type=float, default=160, help='X representative cadence; never extends X time')

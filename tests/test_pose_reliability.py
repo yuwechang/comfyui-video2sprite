@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 sys.path.insert(0,str(Path(__file__).parents[1]/'scripts'))
 from pose_reliability import JOINTS,input_quality,confidence_weights,weighted_smooth,distance,EvidenceMetric
-from benchmark_pose_methods import smooth,recursive_knee
+from pose_keyframes import recursive_knee
 
 
 class ReliabilityTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class ReliabilityTests(unittest.TestCase):
 
     def test_reliable_smoothing_matches_existing_smoothing(self):
         positions=np.random.default_rng(2).normal(size=(12,16,2))
-        np.testing.assert_array_equal(weighted_smooth(positions,np.ones((12,16))),smooth(positions,1))
+        np.testing.assert_array_equal(weighted_smooth(positions,np.ones((12,16))),np.asarray([positions[max(0,i-1):min(len(positions),i+2)].mean(axis=0) for i in range(len(positions))]))
 
     def test_symmetric_evidence_rules_and_invalid_inputs(self):
         positions=np.zeros((3,16,2));visibility=np.ones((3,16))

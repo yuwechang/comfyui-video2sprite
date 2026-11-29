@@ -13,7 +13,6 @@ from task_inputs import compile_request,render,prepare_pose,missing_inputs
 from execution_plan import Plan
 from material_contract import requirements
 from job_contract import file_digest
-from review_player import receipt,validate,load_progress
 from region_proposals import propose,background
 import prepare_character as geometry
 
@@ -91,7 +90,7 @@ class InterfaceTests(unittest.TestCase):
     def test_required_roles_reject_missing_registration_and_mutated_content(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);source=root/'reference.png';Image.new('RGB',(16,16)).save(source)
-            fake=SimpleNamespace(config={'assets':{'reference':str(source)},'tasks':[{'id':'action','steps':[]}]},state={'tasks':{}})
+            fake=SimpleNamespace(config={'tasks':[{'id':'action','steps':[{'id':'video','operation':'video','args':{'image':str(source)}}]}]},state={'tasks':{'action':{'steps':{'video':{'status':'completed','result':{}}}}}},resolve=lambda x:x)
             inventory={'common/reference.png':{'path':str(source),'sha256':file_digest(source)}}
             files={'materials/reference.png':str(source)}
             self.assertEqual(len(requirements(fake,'action',inventory,files)),1)
@@ -145,32 +144,3 @@ class InterfaceTests(unittest.TestCase):
             result=propose(path)
             self.assertTrue(result['requires_confirmation'])
             self.assertEqual(result['subject_box'],[30,20,71,181])
-
-    def test_playback_record_requires_full_clip_boundary_and_unchanged_asset(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path=Path(folder)/'preview.gif';Image.new('RGB',(10,10)).save(path)
-            entry={'path':str(path),'clip_duration_ms':200,'check_replay_boundary':True}
-            observation={'full_clip_observed':True,'replay_boundary_observed':True,'reason':'Controlled test observation'}
-            with self.assertRaises(ValueError):receipt(entry,observation,199)
-            with self.assertRaises(ValueError):receipt(entry,{**observation,'replay_boundary_observed':False},400)
-            record={'status':'complete','observations':[receipt(entry,observation,220)]}
-            validate(record,[entry])
-            Image.new('RGB',(10,10),'red').save(path)
-            with self.assertRaisesRegex(ValueError,'changed'):validate(record,[entry])
-
-    def test_playback_progress_resumes_only_unobserved_previews(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);entries=[]
-            for name in ('first','second'):
-                path=root/(name+'.gif');Image.new('RGB',(10,10)).save(path)
-                entries.append({'path':str(path),'clip_duration_ms':200,'check_replay_boundary':False})
-            session=root/'session';session.mkdir()
-            (session/'session.json').write_text(json.dumps({'fingerprint':'same-inputs'}))
-            observation={'full_clip_observed':True,'reason':'Controlled fixture observation'}
-            first=receipt(entries[0],observation,220)
-            (session/'observations.json').write_text(json.dumps({'status':'in_progress','observations':[first]}))
-            self.assertEqual(list(load_progress(session,entries,'same-inputs')),[0])
-            with self.assertRaisesRegex(ValueError,'changed'):load_progress(session,entries,'different-inputs')
-            second=receipt(entries[1],observation,220)
-            (session/'observations.json').write_text(json.dumps({'status':'complete','observations':[first,second]}))
-            self.assertEqual(list(load_progress(session,entries,'same-inputs')),[0,1])

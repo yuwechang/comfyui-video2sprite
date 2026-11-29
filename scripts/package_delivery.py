@@ -3,9 +3,9 @@
 Manifest JSON: {"video": "source.mp4",
 "animations": {"with_effects": "with/animation.json", "without_effects": "without/animation.json"},
 "files": {"input/reference.png": "character.png", "prompts/video.txt": "prompt.txt"}}.
-Relative input paths resolve from the manifest directory. Animation output paths
-resolve from its report directory. Optional production stages are listed in files
-only when used. Source frames are numbered from zero; selection uses sample_indices.
+Relative input paths resolve from the local manifest directory. Animation paths
+resolve from their report directory. JSON reports and archive inventory stay local.
+Source frames are numbered from zero; the delivered TXT maps sheet cells to them.
 """
 import argparse
 import json
@@ -55,48 +55,20 @@ def animation_assets(animation, report, result_dir, frame_dir):
     """Use the same portable stage exporter for single and paired deliveries."""
     assets = {result_dir + '/spritesheet.png': source_file(report['sheet'], animation.parent),
               result_dir + '/preview.gif': source_file(report['preview'], animation.parent)}
-    portable = {key: value for key, value in report.items()
-                if key not in ('sheet', 'preview', 'input_sheet')}
-    portable.update(sheet='spritesheet.png', preview='preview.gif')
-    count = len(selected_indices(report))
-    for field, directory in (('cropped_frames', 'cropped'), ('final_frames', 'final')):
-        if field not in report:
-            continue
-        if len(report[field]) != count:
-            raise ValueError(f'{field} count does not match selected frames')
-        portable[field] = []
-        for order, value in enumerate(report[field]):
-            name = f'{frame_dir}/{directory}/{order:03d}.png'
-            assets[name] = source_file(value, animation.parent)
-            portable[field].append(posixpath.relpath(name, result_dir))
-    if 'refinement' in report:
-        if len(report['refinement']) != count:
-            raise ValueError('Refinement count does not match selected frames')
-        portable['refinement'] = []
-        for order, record in enumerate(report['refinement']):
-            item = dict(record)
-            for field in ('input', 'refined'):
-                name = f'{frame_dir}/refinement/{order:03d}/{field}.png'
-                assets[name] = source_file(record[field], animation.parent)
-                item[field] = posixpath.relpath(name, result_dir)
-            for field in ('before_background_removal','background_job'):
-                if field in record:
-                    name=f'{frame_dir}/refinement/{order:03d}/{field}'+('.json' if field=='background_job' else '.png')
-                    assets[name]=source_file(record[field],animation.parent)
-                    item[field]=posixpath.relpath(name,result_dir)
-            if 'correction_prompt' in record:
-                name = f'{result_dir}/corrections/{order:03d}-prompt.txt'
-                assets[name] = source_file(record['correction_prompt'], animation.parent)
-                item['correction_prompt'] = posixpath.relpath(name, result_dir)
-            portable['refinement'].append(item)
-    if 'refinement_prompt' in report:
-        name = result_dir + '/refine-prompt.txt'
-        assets[name] = source_file(report['refinement_prompt'], animation.parent)
-        portable['refinement_prompt'] = 'refine-prompt.txt'
-    if 'background_profile' in report:
-        name=result_dir+'/background-profile.json'
-        assets[name]=source_file(report['background_profile'],animation.parent)
-        portable['background_profile']='background-profile.json'
+    # Export the engine-facing result, not workflow and analysis job records.
+    fields=('frames','sample_indices','cell_width','cell_height','columns','rows',
+            'frame_durations_ms','duration_ms','playback','motion_type','frame_scale',
+            'anchor_px','anchor_type','delivery_scale','effect_variant','requested_seconds')
+    portable={key:report[key] for key in fields if key in report}
+    portable.update(sheet='spritesheet.png',preview='preview.gif')
+    count=len(selected_indices(report))
+    if 'final_frames' in report:
+        if len(report['final_frames'])!=count:raise ValueError('final_frames count does not match selected frames')
+        portable['final_frames']=[]
+        for order,value in enumerate(report['final_frames']):
+            name=f'{frame_dir}/final/{order:03d}.png'
+            assets[name]=source_file(value,animation.parent)
+            portable['final_frames'].append(posixpath.relpath(name,result_dir))
     return assets, portable
 
 
@@ -111,15 +83,11 @@ def verify_animation(report, base):
         raise ValueError('Refinement source indices do not match selected frames')
     if len(durations) != report['frames'] or sum(durations) != report['duration_ms']:
         raise ValueError('Animation timing does not match report')
+    if report.get('sampling',{}).get('playback') != report.get('playback'):
+        raise ValueError('Delivered playback differs from sampling sequence')
     if 'playback' in report:
-        playback = report['playback']
-        fps = playback['fps']
-        if type(fps) is not int or fps <= 0 or 1000 % fps:
-            raise ValueError('Invalid fixed playback FPS')
-        beat = 1000 // fps
-        expected = [index for index, duration in enumerate(durations) for _ in range(duration // beat)]
-        if any(d % beat for d in durations) or playback['sequence'] != expected:
-            raise ValueError('Fixed playback sequence differs from GIF timing')
+        from equal_playback import validate
+        validate(report['playback'],durations)
     with Image.open(source_file(report['sheet'], base)) as sheet:
         if sheet.size != (width*report['columns'], height*report['rows']):
             raise ValueError('Spritesheet dimensions do not match report')
@@ -140,6 +108,8 @@ def verify_animation(report, base):
                   for f in ImageSequence.Iterator(gif)]
     if sum(d for _,d in actual) != sum(durations):
         raise ValueError('GIF timing differs from report')
+    from equal_playback import presentation
+    frames,durations=presentation(frames,durations,report.get('playback'))
     order = 0
     remaining = durations[0]
     for pixels, duration in actual:
@@ -197,13 +167,27 @@ def package(manifest_path, output):
         stage_assets, portable = animation_assets(animation, report, result_dir, frame_dir)
         assets.update(stage_assets)
         portable_reports[result_dir + '/animation.json'] = portable
-        reports[name] = result_dir + '/animation.json'
+        reports[name] = str(animation)
         variant_summaries.append({'name':name or 'single','frames':len(current),
             'sheet':result_dir+'/spritesheet.png','preview':result_dir+'/preview.gif',
             'final_frames':len(report.get('final_frames',[]))})
-    reserved = {'manifest.json', *portable_reports}
+    selection_lines=['影格表 PNG 選幀對照', '來源影格從 0 編號，對應 frames/all/frame_000000.png。',
+                     '影格表從左至右、由上至下排列；格位從 1 編號。', '']
+    for path,report in portable_reports.items():
+        selection_lines.append('影格表：'+posixpath.dirname(path)+'/spritesheet.png')
+        for slot,index in enumerate(report['sample_indices'],1):
+            selection_lines.append(f'第 {slot} 格 → 來源第 {index} 幀（frames/all/frame_{index:06d}.png）')
+        playback=report.get('playback')
+        if playback:
+            selection_lines.append('播放來源幀順序：'+', '.join(str(report['sample_indices'][i]) for i in playback['sequence']))
+            selection_lines.append(f"播放 FPS：{playback['fps']}；每輪秒數：{playback['seconds']}")
+        selection_lines.append('')
+    selection_name='影格選取說明.txt'
+    reserved = {selection_name}
     for name, value in config.get('files', {}).items():
         name = archive_name(name)
+        if PurePosixPath(name).suffix.lower()=='.json':
+            raise ValueError('JSON is local processing data, not a delivery asset')
         if (name in assets or name in reserved or name.startswith('frames/') or
                 name.startswith('variants/')):
             raise ValueError(f'Reserved or duplicate archive path: {name}')
@@ -217,7 +201,8 @@ def package(manifest_path, output):
     if len({name.casefold() for name in names}) != len(names):
         raise ValueError('Archive paths conflict on case-insensitive filesystems')
     output = Path(output).resolve()
-    if output.exists():
+    inventory_path=output.with_suffix('.manifest.json')
+    if output.exists() or inventory_path.exists():
         raise ValueError('Output already exists; choose a new ZIP filename')
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='delivery-', dir=output.parent) as temporary:
@@ -251,9 +236,7 @@ def package(manifest_path, output):
                 archive.write(path, 'frames/all/' + path.name)
             for item in selected:
                 archive.write(paths[item['source_frame_index']], item['path'])
-            for name, portable in portable_reports.items():
-                archive.writestr(name, json.dumps(portable, ensure_ascii=False, indent=2))
-            archive.writestr('manifest.json', json.dumps(inventory, ensure_ascii=False, indent=2))
+            archive.writestr(selection_name, '\n'.join(selection_lines))
         with zipfile.ZipFile(pending) as archive:
             expected=set(assets)|set(reserved)|{'frames/all/'+p.name for p in paths}|{s['path'] for s in selected}
             names=archive.namelist()
@@ -264,7 +247,9 @@ def package(manifest_path, output):
                 raise ValueError(f'ZIP verification failed: {broken}')
             file_count = len(names)
         os.replace(pending, output)
+        inventory_path.write_text(json.dumps(inventory,ensure_ascii=False,indent=2),encoding='utf-8')
     return {'zip': str(output), 'bytes': output.stat().st_size, 'files': file_count,
+            'local_manifest':str(inventory_path),
             'all_frames': len(paths), 'selected_frames': len(indices), 'verified': True,
             'verification':{'crc':'pass','inventory':'pass','variants':variant_summaries,
                 'materials':sum(n.startswith('materials/') for n in names),

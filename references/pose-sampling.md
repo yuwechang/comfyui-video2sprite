@@ -1,6 +1,6 @@
 # 真人動作的正式姿態選幀
 
-適用可由 Pose Landmarker 穩定追蹤的真人 CFR 影片，以及 return_to_start／hold_end_pose。Loop、跳躍分段、非真人或 VFR 尚未經本入口驗證，不自動切入、不在失敗時靜默換算法。外觀法仍由 sampling_method 明確選擇，研究比較見 pose-method-benchmark.md；正常製作不要逐個呼叫研究腳本或手搬索引。
+適用可由 Pose Landmarker 穩定追蹤的真人 CFR 影片，以及 return_to_start／hold_end_pose。Loop、跳躍分段、非真人或 VFR 尚未經本入口驗證，不自動切入、不在失敗時靜默換算法。外觀法仍由 sampling_method 明確選擇；正常製作由正式入口完成，不手搬索引。
 
 ## 環境與一次請求
 
@@ -12,16 +12,16 @@ https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_
 未執行的 selection 以正式 request 設定：
 
 ```json
-{"tasks":{"TASK":{"selection":{"parameters":{"sampling_method":"pose","seconds":null,"pose":{"model":"ABSOLUTE_POSE_TASK_PATH","python":"ABSOLUTE_PYTHON_PATH"},"foreground":{"profile":"ABSOLUTE_ALPHA_PROFILE","job":"UNIQUE_ANALYSIS_JOB"}}}}}}
+{"tasks":{"TASK":{"selection":{"parameters":{"sampling_method":"pose","seconds":1,"pose":{"model":"ABSOLUTE_POSE_TASK_PATH","python":"ABSOLUTE_PYTHON_PATH"},"foreground":{"profile":"ABSOLUTE_ALPHA_PROFILE","job":"UNIQUE_ANALYSIS_JOB"}}}}}}
 ```
 
-python 可省略，代表執行技能的環境。seconds=null 時，Python 依自動選段的來源 PTS 算出播放時長；明確指定時長則依同一預算縮放。不要指定 count、indices 或 frame_durations_ms 來幫算法通過。沿用同角色已驗證的環境與模型設定。
+python 可省略，代表執行技能的環境。seconds=null 使用預設 1 秒；明確指定時長則依同一預算縮放。不要指定 count、indices 或 frame_durations_ms 來幫算法通過。沿用同角色已驗證的環境與模型設定。
 
 ## Python 負責的完整流程
 
-execution_plan run 內一次完成 Alpha、來源選段、主要姿態、節奏補幀、來源影格擷取及時間表，不由 Codex 串接研究命令。return_to_start 逐段擇優；hold_end_pose 保留多個主要階段直到收招，不只取活動最大的末段。A/B/D 與 X 的定義見 spritesheet.md；X 仍使用既有細微動態取樣，姿態算法只作用在 Y，不改變 X 的格數規則或時間預算。
+execution_plan run 內一次完成 Alpha、來源選段、主要姿態、節奏補幀、來源影格擷取及時間表，不由 Codex 分別編排內部計算命令。return_to_start 逐段擇優；hold_end_pose 保留多個主要階段直到收招，不只取活動最大的末段。A/B/D 與 X 的定義見 spritesheet.md；X 仍使用既有細微動態取樣，姿態算法只作用在 Y，不改變 X 的格數規則或時間預算。
 
-主要姿態用遞迴最大重建誤差，依誤差改善與複雜度曲線轉折自動停止；主要格固定後，再用依來源時間加權的停格誤差收益，計算過渡格及逐格時間。沒有固定格數、手選保護姿態或逐影片門檻。來源時間以共用 20ms 格點分配，GIF 無限重播。
+主要姿態用遞迴最大重建誤差，依誤差改善與複雜度曲線轉折自動停止；主要格固定後，再用依來源時間加權的停格誤差收益，計算過渡格及逐格時間。沒有固定格數、手選保護姿態或逐影片門檻。來源時間預算供選幀分析；之後由正式 selection 入口轉成與外觀法相同的[等時播放序列](spritesheet.md#等時播放序列)，預設 1 秒，GIF 無限重播。不將分析用變動時長直接當成最終遊戲時間。
 
 visibility 低於 0.5 的關節不採信座標。比較只用共同可見關節，缺失部分由同一區間的原始人物 RGB／Alpha 誤差補充；不以遮擋的肢體數量拒絕整段，也不把無共同關節算成零變化。共用畫布範圍，不逐幀對齊或放大，不補造隱藏姿勢。高信心錯誤、錯誤 Alpha 或完全不可見的動作仍可能影響品質；數值完成不代替動作與裝備檢查。
 
