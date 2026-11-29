@@ -26,8 +26,8 @@ flowchart TD
     N1["Approve a normal or combat starting pose<br/>Reuse or generate the first frame"] --> N2
     N2["Set character scale and placement<br/>Leave room for the movement"] --> N3
     N3["Generate the action video in local ComfyUI"] --> N4
-    N4["Select the segment and frames by action type<br/>Preview and check the movement"] --> N5
-    N5["Clean selected frames when needed<br/>Remove the background and make GIF and sheet"] --> N6
+    N4["Analyze masks and select the complete action interval"] --> N5
+    N5["Clean and remove backgrounds from the whole interval<br/>Then select frames and make GIF and sheet"] --> N6
     N6["Approve and receive<br/>Source video, GIF, sprite sheet and ZIP"]
 ```
 

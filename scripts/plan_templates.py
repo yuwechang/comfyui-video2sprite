@@ -7,6 +7,24 @@ def ref(task, stage, key):
     return {'from':task+'.'+stage,'key':key}
 
 
+def cleaned_sampling_steps(identifier, root, select_args, image_profile):
+    """Raw segment review precedes complete interval cleanup and adaptive sampling."""
+    segment_args={k:v for k,v in select_args.items() if k in
+        ('video','motion_type','scale','start','end','lead_start','foreground','source_overview','source_checks')}
+    segment_args['output']=root+'/segment'
+    sample_args={k:v for k,v in select_args.items() if k not in
+        ('foreground','start','end','lead_start')}
+    sample_args['interval_file']=ref(identifier,'cleanup','interval_file')
+    return [dict(id='segment',operation='segment',args=segment_args),
+        dict(id='cleanup',operation='interval_cleanup',args=dict(
+            segment_file=ref(identifier,'segment','segment_file'),image_profile=image_profile,
+            background_profile='.local/background-profile.json',prompt_file=None,
+            effects_present=ref(identifier,'segment','review.values.effects_present'),
+            refine_required=ref(identifier,'segment','review.values.refine_required'),
+            job=root+'/cleanup-job',output=root+'/cleanup')),
+        dict(id='selection',operation='selection',args=sample_args)]
+
+
 def create(character, workspace, image_profile, video_profile, pose_provider='gpt_image', background_mode='stage'):
     if background_mode not in ('stage','plain','preserve'):raise ValueError('Unknown background mode')
     tasks = []
@@ -122,12 +140,15 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
         else:
             select_args.update(seconds=1,motion_type=item['motion_type'],
                 foreground={'profile':'.local/background-profile.json','job':root+'/analysis-alpha-jobs'})
-        steps.append({'id':'selection','operation':'jump_selection' if jump else 'selection','args':select_args})
+        if not jump:
+            steps.extend(cleaned_sampling_steps(identifier,root,select_args,image_profile))
+        else:
+            steps.append({'id':'selection','operation':'jump_selection' if jump else 'selection','args':select_args})
         finish_args = {'selection_file':ref(identifier,'selection','selection_file'),
             'image_profile':image_profile,'prompt_file':None,'remove_effects_prompt_file':None,
             'background_profile':'.local/background-profile.json',
             'effects_present':ref(identifier,'selection','review.values.effects_present'),
-            'refine_required':ref(identifier,'selection','review.values.refine_required'),
+            'refine_required':False if not jump else ref(identifier,'selection','review.values.refine_required'),
             'job':root+'/finish-job','output':out}
         if item['entry_reference']=='airborne':
             finish_args['reference_profile'] = ref(jump_ids[stance],'finish','airborne_reference')
@@ -150,7 +171,7 @@ def from_video(video, workspace, image_profile):
     identifier = 'provided-animation'
     root = 'work/animations/'+identifier
     output = 'outputs/animations/'+identifier
-    return {'workspace':str(Path(workspace).resolve()),'assets':{},'tasks':[{
+    config={'workspace':str(Path(workspace).resolve()),'assets':{},'tasks':[{
         'id':identifier,'kind':'animation','effect_type':'none','steps':[
             {'id':'source','operation':'source','args':{'video':str(Path(video).resolve()),'output':root+'/source-review'}},
             {'id':'selection','operation':'selection','args':{'video':str(Path(video).resolve()),
@@ -163,7 +184,10 @@ def from_video(video, workspace, image_profile):
                 'prompt_file':None,'remove_effects_prompt_file':None,
                 'background_profile':'.local/background-profile.json',
                 'effects_present':ref(identifier,'selection','review.values.effects_present'),
-                'refine_required':ref(identifier,'selection','review.values.refine_required'),
+                'refine_required':False,
                 'job':root+'/finish-job','output':output}},
             {'id':'package','operation':'package','args':{'video':str(Path(video).resolve()),
                 'summary':ref(identifier,'finish','result_file'),'output':output+'/packages'}}]}]}
+    steps=config['tasks'][0]['steps']
+    steps[1:2]=cleaned_sampling_steps(identifier,root,steps[1]['args'],image_profile)
+    return config

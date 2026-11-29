@@ -319,7 +319,7 @@ def sample_video(video, start, end, count=None, motion_type=None, loop=False,
     weights,timing_assignment=pose_timing(images,y,clock,start,end)
     x = dict(indices=[], ticks=[])
     if a < start:
-        # Decode only the selected X interval as numeric features, never image-edit all source frames.
+        # X retains its own subtle-motion sensitivity on the same cleaned interval.
         xi, _ = features(video, a, start, full_rate=True,foreground=foreground)
         x = lead_samples(xi[:-1], clock, a, start, budget['x_ticks'], lead_refresh_ms, key_images=xi)
     indices = x['indices'] + y

@@ -29,12 +29,16 @@ def propose(image_path):
 def background(selection_file):
     from camera_alignment import boundary,estimate
     data=json.loads(Path(selection_file).read_text(encoding='utf-8-sig'));images=[];boxes=[]
-    for path in data['selected_frames']:
-        with Image.open(path) as im:
-            image=im.convert('RGB');images.append(image)
-            factor=min(1,320/max(image.size));small=image.resize(tuple(max(1,round(v*factor)) for v in image.size))
-            box=row_background_mask(small).getbbox()
-            if box:boxes.append([int(box[0]/factor),int(box[1]/factor),math.ceil(box[2]/factor),math.ceil(box[3]/factor)])
+    if data.get('interval_file'):
+        from spritesheet import extract_frames
+        images=extract_frames(data['video'],data['sample_indices'],Path(selection_file).parent/'background-source')
+    else:
+        for path in data['selected_frames']:
+            with Image.open(path) as im:images.append(im.convert('RGB'))
+    for image in images:
+        factor=min(1,320/max(image.size));small=image.resize(tuple(max(1,round(v*factor)) for v in image.size))
+        box=row_background_mask(small).getbbox()
+        if box:boxes.append([int(box[0]/factor),int(box[1]/factor),math.ceil(box[2]/factor),math.ceil(box[3]/factor)])
     if not images or not boxes:return {'status':'needs_input','reason':'No foreground exclusion bounds'}
     w,h=images[0].size;left=min(b[0] for b in boxes);right=max(b[2] for b in boxes)
     if left<24 or w-right<24:return {'status':'needs_input','reason':'Insufficient clear background on both sides'}
@@ -59,6 +63,11 @@ def main():
         source=args.image
         if not source:source=json.loads(Path(args.selection_file).read_text(encoding='utf-8-sig'))['selected_frames'][0]
         with Image.open(source) as im:preview=im.convert('RGB')
+        if args.selection_file:
+            data=json.loads(Path(args.selection_file).read_text(encoding='utf-8-sig'))
+            if data.get('interval_file'):
+                from spritesheet import extract_frames
+                preview=extract_frames(data['video'],[data['sample_indices'][0]],Path(args.output).parent/'background-source')[0].convert('RGB')
         draw=ImageDraw.Draw(preview)
         if args.image:
             draw.rectangle(result['subject_box'],outline='yellow',width=2)

@@ -18,7 +18,8 @@
 | 來源影片 | generation.md | workflow_ops.video → generate.py；需要時 keyframe_background.py |
 | 來源範圍與動作區間 | spritesheet.md | workflow_ops.source／selection → check_video_bounds.py、select_segment.py |
 | 選幀與等時播放 | spritesheet.md、pose-sampling.md | frame_sampling.py／loop_sampling.py；真人姿態入口 pose_sampling.py → pose_keyframes.py → pose_transitions.py；最終 equal_playback.py（一般動作過渡素材由 linear_supplements.py 計算） |
-| 必要清理、去背與定位 | spritesheet.md、airborne.md、camera-alignment.md | finish_animation.py、process_image.py；依條件使用 airborne_pipeline.py／camera_alignment.py |
+| 全區間必要清理與去背 | spritesheet.md | interval_cleanup.py、finish_animation.py refine_frames、process_image.py |
+| 定位與成品組裝 | spritesheet.md、airborne.md、camera-alignment.md | finish_animation.py finish_refined；依條件使用 airborne_pipeline.py／camera_alignment.py |
 | 影格表與 GIF | spritesheet.md | spritesheet.py |
 | ZIP 與兩份 TXT | 本頁交付定義 | execution_plan.py package → material_contract.py、delivery_guide.py、package_delivery.py |
 | 聊天展示 | 本頁交付定義 | 來源影片、GIF、PNG、ZIP；需要展示倍率時 display_previews.py |
@@ -57,7 +58,7 @@ python scripts/execution_plan.py --plan work/execution.json create-video --video
 回傳的 pending_inputs 彙整所有未完成階段仍缺少的必要欄位；這是資料完整性摘要，不代表實際檔案與模型能力已驗證。依摘要只補缺欄，不重新讀取或複製完整計畫。
 
 ```json
-{"tasks":{"TASK":{"video":{"parameters":{"seconds":4},"prompts":{"prompt_file":{"template":"video_i2v","values":{"description":"依實際圖片與需求填完整演出、固定鏡頭及結束行為","soundscape":"符合演出的環境及物理聲音","music":"N/A"}}}},"finish":{"prompts":{"prompt_file":{"template":"refine","values":{"preserve":"需保持的身份、風格、實體裝備及關係","effects":"移除實際殘留的效果並保留角色細節"}}}}}}}
+{"tasks":{"TASK":{"video":{"parameters":{"seconds":4},"prompts":{"prompt_file":{"template":"video_i2v","values":{"description":"依實際圖片與需求填完整演出、固定鏡頭及結束行為","soundscape":"符合演出的環境及物理聲音","music":"N/A"}}}},"cleanup":{"prompts":{"prompt_file":{"template":"refine","values":{"preserve":"需保持的身份、風格、實體裝備及關係","effects":"移除實際殘留的效果並保留角色細節"}}}}}}}
 ```
 
 video_i2v 的 values 為 description/soundscape/music；refine 為 preserve/effects；pose 為 target/preserve/background，必須填齊，不保留未替換變數。模型需要其他格式時可提供 `{"text":"完整實際提示詞"}`。這是內容入口，不代替動作類型、環境與效果的判斷，也不自動改 CFG 或其他工作流設定。需調整已產生候選的階段，使用 configure 並給新 output/job；修正失敗影格使用 repair。
@@ -74,11 +75,11 @@ video_i2v 的 values 為 description/soundscape/music；refine 為 preserve/effe
 {"selection_file":{"from":"normal-idle.selection","key":"selection_file"},"effects_present":{"from":"normal-idle.selection","key":"review.values.effects_present"}}
 ```
 
-`from` 是 `task.stage`，`key` 是結果欄位路徑，陣列索引使用數字。只讀取已完成階段，不自行搜尋相似檔案。正式 operation：`camera_alignment`、`pose_reference`、`image`、`geometry`、`video`、`source`、`selection`、`jump_selection`、`finish`、`jump_finish`、`corrections`、`frames`、`package`。這些介面串接既有功能，前後段模組不讀取角色計畫；協調層透過明確輸出同步角色索引。
+`from` 是 `task.stage`，`key` 是結果欄位路徑，陣列索引使用數字。只讀取已完成階段，不自行搜尋相似檔案。正式 operation：`camera_alignment`、`pose_reference`、`image`、`geometry`、`video`、`source`、`segment`、`interval_cleanup`、`selection`、`jump_selection`、`finish`、`jump_finish`、`corrections`、`frames`、`package`。這些介面串接既有功能，前後段模組不讀取角色計畫；協調層透過明確輸出同步角色索引。
 
-一般資料流為姿態 → 共用尺度及版面 → Idle 影片 → 來源概覽 → 選幀 → 檢查 → Refine／去背與成品 → 檢查 → 打包。Idle 完成後擷取已選的完整來源畫布作後續輸入；不使用裁切後的小格。跳躍的原始選幀先確認，之後才腰部定位、共同處理及切成兩段，共用切點只處理一次。空中動作引用已保存的空中基準。
+一般資料流為姿態 → 共用尺度及版面 → 動作影片 → 來源概覽 → segment 選段與檢查 → cleanup 全區間必要清理、去特效及去背與檢查 → selection 選幀與檢查 → finish 裁切、拼表及 GIF 與檢查 → 打包。Idle 完成後擷取已選的完整來源畫布作後續輸入；不使用裁切後的小格。跳躍的原始選幀先確認，之後才腰部定位、共同處理及切成兩段，共用切點只處理一次。空中動作引用已保存的空中基準。
 
-`selection.args` 支援 `start`、`end`、`lead_start`、`count`、`quality` 等既有參數。需鎖定人工選擇時，填入遞增唯一的 `indices` 與對應 `frame_durations_ms`，不寫 Python 重組取樣。`hold_end_pose` 的明確索引也必須提供 A／B／D，包含 B、D，且 X／Y 時長符合來源比例預算，不能藉明確索引略過前段判斷。X/Y 判斷與取樣規則仍依後段指引。
+`segment.args` 設定原始選段的 `motion_type`、`start`、`end`、`lead_start`、`scale`、`foreground`；省略首尾時自動提出完整區間。segment 的 effects 審查保存 effects_present 與 refine_required。`cleanup`（operation=`interval_cleanup`）接收 segment_file、圖片／去背工作流、必要提示詞與上述審查布林值，逐格處理包含 X 的整個區間；保存原始幀號、PTS、共同畫布、尺度及每張清理圖的雜湊到 interval_file。缺格、檔案改變或來源不符時拒絕選幀。`selection.args` 從 cleanup 引用 `interval_file`，設定 `count`、`quality`、`seconds` 等取樣參數，不再變更已確認區間。需鎖定人工選擇時，填入遞增唯一的 `indices` 與對應 `frame_durations_ms`，不寫 Python 重組取樣。`hold_end_pose` 的明確索引也必須提供 A／B／D，包含 B、D，且 X／Y 時長符合來源比例預算，不能藉明確索引略過前段判斷。X/Y 判斷與取樣規則仍依後段指引。
 
 外部算法已算出 indices、只需展示其原始結果時，非 hold_end_pose 可明確設 `source_timing=true` 並省略 frame_durations_ms，由來源 PTS 中點覆蓋分配指定總長，採同一 20ms 量化程式。此入口不重選、不補幀，並記錄 timing_assignment；它是診斷展示的時間基準，不代表已完成節奏層。不能與明確逐格時間或 X/Y 階段混用。
 
@@ -109,9 +110,9 @@ python scripts/execution_plan.py --plan work/execution.json configure --task TAS
 
 ## 檢查接點與版本分流
 
-使用者要求查看未通過或待檢查的選幀結果時，可用 `execution_plan.py --plan PLAN preview-selection --task TASK --stage selection --output diagnostic.gif`。此入口直接以已保存的 selected_frames 與 frame_durations_ms 產生無限重播診斷 GIF，保留原始畫布與背景，不重選、不去背、不改 review 或任務狀態；須說明這是測試結果而非合格成品。它不是每次執行的固定步驟，也不能用假通過的 review 代替診斷展示。
+使用者要求查看未通過或待檢查的選幀結果時，可用 `execution_plan.py --plan PLAN preview-selection --task TASK --stage selection --output diagnostic.gif`。此入口直接以已保存的 selected_frames 與 frame_durations_ms 產生無限重播診斷 GIF，保留選幀資料的共同畫布；正式清理後選幀保持透明，原始診斷入口保持原背景。不重選、不再去背、不改 review 或任務狀態；須說明這是測試結果而非合格成品。它不是每次執行的固定步驟，也不能用假通過的 review 代替診斷展示。
 
-選幀檢查的 values 同時保存 effects_present 與 refine_required 布林值。來源清楚、無需修復或去除人物上的效果時，refine_required=false，直接由專用遮罩去背；有重疊特效、色彩污染或需修復的模糊時才為 true。這是實際選幀的觀察判斷，不能只依有無特效名稱決定。finish／jump_finish 接收 refine_required；略過時必須提供 background_profile，成品記錄 image_edit_performed=false，不冒稱執行過影像編輯。Refine 後重新計算 Alpha，不套用原輪廓遮罩。
+segment 審查的 values 保存 effects_present 與 refine_required 布林值，判斷範圍為整個選定區間。來源清楚、無需修復時 refine_required=false，cleanup 仍對每一格產生 Alpha；有重疊特效、色彩污染或需修復的模糊時為 true，先 Refine 再計算 Alpha，不套用原遮罩。cleanup 全部影格通過檢查後才選幀，finish 不再提交圖片工作流。專屬 jump_finish 仍依跳躍流程接收 refine_required。
 
 需要補充已明確取得的實際素材時，用 `declare-materials --task TASK --file MATERIALS_JSON` 登錄角色名稱到檔案絕對路徑的對應；不掃描目錄。只允許未完成任務，不可覆寫既有角色名稱。影片設定、實際提交的工作流與任務紀錄可透過此入口保存在本機；登錄不表示會自動加入 ZIP。影格分析自動登錄原尺寸遮罩與來源索引對照。
 
@@ -140,13 +141,13 @@ python scripts/execution_plan.py --plan work/execution.json run
 
 檢查未通過時停在該階段，不會打包或解除依賴。沒有實際檢視的項目保留 pending，不預寫全 pass。程式檢查像素、透明、時間、GIF 無限重播及封存完整性；Codex 判斷意圖、動作、身份、尺度、遮擋與特效品質。兩者皆通過才完成任務。
 
-`hold_end_pose` 的 X／Y 必須在選幀階段確定：檢視主要動作之前的候選，有演出則填 `lead_start=A`，沒有則填 `lead_start=B`，以 configure 保存實際參數並重新執行選幀。`sampling.lead_review_required=true` 時 review 不接受通過，不能在未確認 X 的情況下進入 Refine。這是所有保持結束姿態任務的共用接點。
+`hold_end_pose` 的 X／Y 必須在 segment 階段、全區間清理前確定：檢視主要動作之前的候選，有演出則填 `lead_start=A`，沒有則填 `lead_start=B`，以 configure 保存 segment 實際參數並重新執行選段。segment 未取得明確 A 時拒絕進入清理；低階診斷若回傳 `sampling.lead_review_required=true`，也不能標記通過。這是所有保持結束姿態任務的共用接點。
 
-一般、空中與跳躍後處理統一輸出單一 clean 版本。effects_present 記錄選中來源的實際狀況；能由 Alpha 排除的效果可直接去背。需 Refine 時在 finish 或 jump_finish 提供一份包含移除與角色保留要求的 prompt_file，完成後重新計算 Alpha。
+一般、空中與跳躍後處理統一輸出單一 clean 版本。effects_present 記錄選中來源的實際狀況；能由 Alpha 排除的效果可直接去背。一般三類需 Refine 時在 cleanup 提供；跳躍則在 jump_finish 提供一份包含移除與角色保留要求的 prompt_file，完成後重新計算 Alpha。
 
 ## 針對未通過影格補救
 
-依 [去特效兩關](spritesheet.md)診斷具體殘留與位置，在失敗 review 中填 `failed_frames`，例如 `{"clean":[61]}`。為列出的來源索引準備精準完整提示詞，修正規格檔格式：
+cleanup 與 finish 都支援下述 repair。cleanup 的 failed_frames 使用 clean 及原始幀號，修正後更新完整 interval_file，通過審查才開始選幀；其餘合格影格不重做。依 [去特效兩關](spritesheet.md)診斷具體殘留與位置，在失敗 review 中填 `failed_frames`，例如 `{"clean":[61]}`。為列出的來源索引準備精準完整提示詞，修正規格檔格式：
 
 ```json
 {"clean":{"61":{"prompt_file":"corrections/61.txt"}}}

@@ -75,6 +75,16 @@ def inspect_result(result, folder):
             pictures.extend(part['pictures'])
             detail_pictures.extend(part.get('detail_pictures',[]))
             playback.extend(part.get('playback',[]))
+    elif 'interval_file' in result and 'records' in result:
+        pictures.extend(r['refined'] for r in result['records'])
+        checks={'cleaned_source_indices':[r['source_frame_index'] for r in result['records']],
+                'start':result['start'],'end':result['end'],'lead_start':result['lead_start'],
+                'size':result['size'],'image_edit_performed':result['image_edit_performed']}
+        from review_metrics import refinement_checks
+        checks['refine_comparison']=refinement_checks({'refinement':result['records']},folder/'comparison')
+    elif 'segment_file' in result:
+        checks={k:result[k] for k in ('start','end','lead_start','motion_type','source_checks')}
+        checks['source_video']=result['video']
     elif 'selected_frames' in result:
         pictures.extend(result['selected_frames'])
         checks = {'indices': result['sample_indices'], 'durations_ms': result.get('frame_durations_ms'),

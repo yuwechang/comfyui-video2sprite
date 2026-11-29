@@ -47,6 +47,10 @@ def sample(video,start,end,output,seconds,motion_type,pose,foreground,lead_start
     seconds=1 if seconds is None else seconds
     budget=phase_budget(clock,a,start,end,seconds)
     root=Path(output).resolve()/'pose-analysis';root.mkdir(parents=True,exist_ok=True)
+    analysis_video=video;clean_masks=None
+    if 'interval_file' in foreground:
+        from interval_cleanup import pose_inputs
+        analysis_video,clean_masks=pose_inputs(foreground['interval_file'],video,root/'clean-input')
     # Explicit contract enables restart without silently recomputing a changed job.
     names=('pose_sampling.py','pose_reliability.py','pose_appearance.py','pose_keyframes.py','pose_transitions.py')
     contract={'video':digest(video),'model':digest(model),'start':start,'end':end,'a':a,
@@ -57,7 +61,7 @@ def sample(video,start,end,output,seconds,motion_type,pose,foreground,lead_start
     if state.exists() and json.loads(state.read_text())!=contract:
         raise ValueError('Pose sampling inputs changed; use a new output directory')
     state.write_text(json.dumps(contract,indent=2),encoding='utf-8')
-    masks=Path(output).resolve()/'analysis-masks'
+    masks=Path(clean_masks) if clean_masks else Path(output).resolve()/'analysis-masks'
     metadata=masks/'analysis.json'
     available=[]
     if metadata.exists():available=json.loads(metadata.read_text())['source_indices']
@@ -66,19 +70,19 @@ def sample(video,start,end,output,seconds,motion_type,pose,foreground,lead_start
         features(video,start,end,full_rate=True,foreground=foreground,mask_output=masks)
     keyframes=root/'keyframes';keyframe_file=keyframes/'major-poses.json'
     if not keyframe_file.exists():
-        run_script(python,'pose_keyframes.py',['--video',video,'--model',model,'--start',start,
+        run_script(python,'pose_keyframes.py',['--video',analysis_video,'--model',model,'--start',start,
             '--end',end,'--analysis-masks',masks,'--output',keyframes])
     report=json.loads(keyframe_file.read_text())
     if not report.get('quality',{}).get('passed'):raise ValueError('Pose analysis rejected: '+str(report.get('quality')))
     transitions=root/'transition';transition_file=transitions/'report.json'
     if not transition_file.exists():
-        run_script(python,'pose_transitions.py',['--video',video,'--landmarks',keyframes/'landmarks.json',
+        run_script(python,'pose_transitions.py',['--video',analysis_video,'--landmarks',keyframes/'landmarks.json',
             '--keyframes',keyframe_file,'--seconds',budget['y_ticks']*QUANTUM_MS/1000,
             '--motion-type',motion_type,'--output',transitions])
     result=json.loads(transition_file.read_text())
     if result.get('status')=='input_rejected':raise ValueError('Pose transitions rejected: '+str(result.get('quality')))
     from pose_appearance import load
-    load(report['appearance_contract'],video,start,end)
+    load(report['appearance_contract'],analysis_video,start,end)
     x=None
     if a<start:
         from select_segment import features

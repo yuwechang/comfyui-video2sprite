@@ -26,23 +26,29 @@ Python composites the transparent character onto a fixed gray wall and floor, pr
 
 ## 4. Source video from ComfyUI
 
-Generate the source video from the actual input image and action prompt. Play the MP4 directly on this page.
+Generate the source video from the actual input image and action prompt. Click the image to play the MP4.
 
 https://github.com/user-attachments/assets/1dc7d5c2-4411-4c72-a00c-ab94e22afec6
 
-## 5. Analysis, segment and frame selection
+## 5. Mask analysis and complete motion interval
 
-Split the entire source video into 73 frames and use foreground masks to exclude background interference. All source frames appear below: cyan outlines mark the selected interval; yellow outlines mark selected frames. Source numbering starts at zero.
+Extract every source frame and use raw character masks to locate the complete action interval. Cyan marks this interval; delivery frames have not been sampled yet.
 
-![Analysis, segment and frame selection](analysis-selection.png)
+![Mask analysis and complete motion interval](analysis-selection.png)
 
-## 6. Cleanup and final background removal
+## 6. Cleanup and background removal for every interval frame
 
-Each triplet shows the same source frame: processing input → cleaned image → transparent result after background removal and common cropping. Only selected frames are processed. If cleanup is unnecessary, Refine is skipped and the middle panel reads UNCHANGED. The checkerboard only visualizes transparency.
+Process all 40 frames in the chosen interval: source, necessary cleanup/effect removal, then transparent result. Preserve the common source canvas, proportions and real displacement. This happens before adaptive sampling.
 
-![Cleanup and final background removal](frame-processing.png)
+![Cleanup and background removal for every interval frame](frame-processing.png)
 
-## 7. Final result
+## 7. Adaptive sampling from cleaned frames
+
+Adaptive sampling and transition supplementation use the cleaned transparent character frames. Labels are original source frame IDs. Each motion type retains its loop seam, return pose or held ending. Assembly reuses these cleaned images without another image workflow.
+
+![Adaptive sampling from cleaned frames](cleaned-selection.png)
+
+## 8. Final result
 
 Arrange the transparent frames into a sprite sheet and generate a GIF to check the movement. GIFs repeat for viewing; game playback follows this action type.
 
@@ -50,4 +56,4 @@ Arrange the transparent frames into a sprite sheet and generate a GIF to check t
 
 ![Final sprite sheet](spritesheet.png)
 
-Result: 15 source-derived images, 40 equal-duration playback slots, 40 FPS and one second per animation. Repeated frame references encode holds; the GIF uses the same playback sequence.
+Result: 16 source-derived images, 40 equal-duration playback slots, 40 FPS and one second per animation. Repeated frame references encode holds; the GIF uses the same playback sequence.

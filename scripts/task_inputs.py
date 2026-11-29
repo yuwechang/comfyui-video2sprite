@@ -80,6 +80,10 @@ def missing_inputs(config,state):
             if step['operation']=='selection' and step.get('args',{}).get('sampling_method')=='pose':
                 if step['args'].get('indices') is None:required.discard('seconds')
                 if not (step['args'].get('pose') or {}).get('model'):required.add('pose.model')
+            if step['operation'] in ('finish','jump_finish') and step.get('args',{}).get('refine_required') is False:
+                required.discard('prompt_file')
+            if step['operation']=='interval_cleanup' and step.get('args',{}).get('refine_required') is True:
+                required.add('prompt_file')
             fields=sorted(k for k in required if step.get('args',{}).get(k) is None)
             if fields:missing.append({'task':task['id'],'stage':step['id'],'fields':fields})
     return missing

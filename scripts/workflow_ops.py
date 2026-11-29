@@ -88,13 +88,52 @@ def source(video, output):
             'video':str(Path(video).resolve()), 'source_frames':len(clock.pts)}
 
 
+def segment(video, output, motion_type, scale=1, start=None, end=None, lead_start=None,
+            foreground=None, source_overview=None, source_checks=None):
+    from select_segment import select
+    from source_clock import FrameClock
+    candidate=None
+    if motion_type not in ('loop','return_to_start','hold_end_pose'):
+        raise ValueError('Unknown motion type')
+    if start is None and end is None:
+        candidate=select(video,motion_type,foreground=foreground,
+            mask_output=Path(output)/'analysis-masks' if foreground else None)
+        if candidate['status']!='selected':raise ValueError('No clear complete motion interval')
+        start,end=candidate['start'],candidate['end']
+        if motion_type=='hold_end_pose' and lead_start is None:lead_start=candidate.get('lead_start')
+    clock=FrameClock.read(video)
+    if not isinstance(start,int) or not isinstance(end,int) or not 0<=start<end<len(clock.pts):
+        raise ValueError('Require valid complete source interval')
+    if motion_type=='hold_end_pose' and lead_start is None:
+        raise ValueError('Confirm lead_start A (or B for no X) before interval cleanup')
+    lead_start=start if lead_start is None else lead_start
+    if not 0<=lead_start<=start or (motion_type!='hold_end_pose' and lead_start!=start):
+        raise ValueError('Only hold_end_pose supports a leading X interval')
+    result=dict(video=str(Path(video).resolve()),start=start,end=end,lead_start=lead_start,
+        motion_type=motion_type,scale=scale,source_overview=source_overview,source_checks=source_checks)
+    if candidate:result.update(candidate=candidate,**{k:candidate[k] for k in ('analysis_metadata','analysis_masks') if k in candidate})
+    target=Path(output)/'segment.json';save(target,result)
+    return {**result,'segment_file':str(target.resolve())}
+
+
 def selection(video, output, seconds, motion_type, scale=1, start=None, end=None,
               count=None, lead_start=None, quality='compact', lead_refresh_ms=160, source_overview=None,
               indices=None, frame_durations_ms=None, source_checks=None,foreground=None,sampling_method='novelty',
-              source_timing=False,pose=None):
+              source_timing=False,pose=None,interval_file=None):
     from spritesheet import extract_frames
     from frame_sampling import sample_video
     candidate=None
+    interval=None
+    if interval_file:
+        from interval_cleanup import load
+        interval=load(interval_file,video)
+        if motion_type!=interval['motion_type']:raise ValueError('Clean interval motion type differs')
+        for name,value in (('start',start),('end',end),('lead_start',lead_start)):
+            if value is not None and value!=interval[name]:raise ValueError('Do not change the cleaned motion interval')
+        start,end,lead_start=(interval[k] for k in ('start','end','lead_start'))
+        if motion_type!='hold_end_pose':lead_start=None
+        scale=interval['frame_scale']
+        foreground={'interval_file':str(Path(interval_file).resolve())}
     seconds=1 if seconds is None else seconds
     if source_timing and not indices:raise ValueError('Source timing requires explicit nonempty indices')
     if indices is not None:
@@ -151,8 +190,16 @@ def selection(video, output, seconds, motion_type, scale=1, start=None, end=None
             sampling['source_timing_ms']=sampling['frame_durations_ms']
             indices,playback=build(indices,sampling['source_coverage_seconds'],seconds)
             sampling.update(playback)
-    images = extract_frames(video,indices,output)
+    if interval:
+        from PIL import Image
+        mapping={r['source_frame_index']:r['refined'] for r in interval['records']}
+        images=[]
+        for index in indices:
+            with Image.open(mapping[index]) as image:images.append(image.convert('RGBA'))
+    else:
+        images = extract_frames(video,indices,output)
     paths = []
+    Path(output).mkdir(parents=True,exist_ok=True)
     for index,image in zip(indices,images):
         path = Path(output)/f'selected-{index}.png'
         image.save(path)
@@ -164,6 +211,7 @@ def selection(video, output, seconds, motion_type, scale=1, start=None, end=None
               'seconds':seconds,'scale':scale,'motion_type':motion_type}
     if candidate:
         result.update({key:candidate[key] for key in ('analysis_metadata','analysis_masks') if key in candidate})
+    if interval:result['interval_file']=str(Path(interval_file).resolve())
     save(Path(output)/'selection.json',result)
     return {**result,'selection_file':str((Path(output)/'selection.json').resolve())}
 
@@ -235,6 +283,56 @@ def finish(selection_file, image_profile, prompt_file, job, output, effects_pres
     if effects_present and remove_effects_prompt_file:
         prompt_file = remove_effects_prompt_file
     data = read(selection_file)
+    if data.get('interval_file'):
+        from interval_cleanup import load
+        from finish_animation import finish_refined
+        from spritesheet import playback_timings
+        interval=load(data['interval_file'],data['video'])
+        mapping={r['source_frame_index']:r for r in interval['records']}
+        records=[mapping[i] for i in data['sample_indices']]
+        size=interval['size'];boxes=[]
+        alignment=None
+        if reference_profile:
+            if data.get('camera_alignment'):raise ValueError('Do not combine camera and waist alignment')
+            from airborne import load_reference,align_selected
+            from spritesheet import extract_frames
+            reference,roi=load_reference(reference_profile)
+            raw=extract_frames(data['video'],data['sample_indices'],Path(job)/'alignment-source')
+            _,alignment=align_selected(raw,data['sample_indices'],reference,roi,Path(job)/'alignment',overrides)
+            shifts=[r['dy'] for r in alignment['matches']];minimum=min(shifts)
+            size=[size[0],size[1]+max(shifts)-minimum]
+            adjusted=[]
+            for record,dy in zip(records,shifts):
+                with Image.open(record['refined']) as image:
+                    canvas=Image.new('RGBA',tuple(size));canvas.paste(image,(0,dy-minimum))
+                target=Path(job)/'aligned-clean'/f'{record["source_frame_index"]}.png'
+                target.parent.mkdir(parents=True,exist_ok=True);canvas.save(target)
+                adjusted.append({**record,'refined':str(target.resolve())})
+            records=adjusted
+        if data.get('camera_alignment'):
+            records=[{**record,'refined':path} for record,path in zip(records,data['selected_frames'])]
+            with Image.open(records[0]['refined']) as image:size=list(image.size)
+        for record in records:
+            with Image.open(record['refined']) as image:
+                if interval.get('assembly_scale'):
+                    from spritesheet import scale_frames
+                    image=scale_frames([image.convert('RGBA')],interval['assembly_scale'])[0]
+                    size=list(image.size)
+                boxes.append(list(image.getchannel('A').getbbox()))
+        report=dict(frames=len(records),sample_indices=data['sample_indices'],sampling=data['sampling'],
+            effect_variant='clean',
+            requested_seconds=data['seconds'],loop=data['motion_type']=='loop',motion_type=data['motion_type'],
+            frame_durations_ms=playback_timings(data['seconds'],len(records),data['sampling']),
+            frame_scale=interval['frame_scale'],original_frame_size=interval['original_frame_size'],
+            crop_box=[0,0,*size],source_size=size,source_content_boxes=boxes,bottom_padding=0,
+            image_edit_performed=interval['image_edit_performed'],background_profile=interval['background_profile'],
+            interval_file=data['interval_file'])
+        if interval.get('assembly_scale'):report['assembly_scale']=interval['assembly_scale']
+        if interval.get('refinement_prompt'):report['refinement_prompt']=interval['refinement_prompt']
+        if data.get('camera_alignment'):report['camera_alignment']=data['camera_alignment']
+        if alignment:report.update(vertical_alignment=alignment,environment='air')
+        result=finish_refined(report,records,job,Path(output)/'clean',max_side,alpha_cutoff)
+        return clean(result,output)
     images = []
     for path in data['selected_frames']:
         with Image.open(path) as image:
@@ -277,10 +375,14 @@ def frames(video, indices, output):
     return {'files': paths}
 
 
-OPERATIONS = {'camera_alignment':camera_alignment, 'pose_reference':pose_reference, 'image': image, 'geometry': geometry, 'video': video, 'selection': selection,
+from interval_cleanup import run as interval_cleanup
+
+OPERATIONS = {'segment':segment, 'interval_cleanup':interval_cleanup, 'camera_alignment':camera_alignment, 'pose_reference':pose_reference, 'image': image, 'geometry': geometry, 'video': video, 'selection': selection,
               'source': source, 'jump_selection': jump_selection, 'jump_finish': jump_finish, 'finish': finish, 'corrections': corrections, 'frames': frames}
 
-REVIEWS = {'jump_selection':['coverage','timing','effects','body_scale'],
+REVIEWS = {'segment':['coverage','effects','body_scale'],
+           'interval_cleanup':['coverage','identity','body_scale','background','effects'],
+           'jump_selection':['coverage','timing','effects','body_scale'],
            'camera_alignment':['alignment','coverage','body_scale'],
            'pose_reference':['pose','identity','body_scale','background'],
            'jump_finish':['motion','alignment','identity','body_scale','background','effects'],

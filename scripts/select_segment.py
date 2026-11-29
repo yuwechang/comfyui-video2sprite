@@ -11,6 +11,9 @@ from image_features import main_component,row_background_mask
 
 def features(video, start=None, end=None, full_rate=False, subject_only=False, horizontal_background=False,
              foreground=None, mask_output=None):
+    if foreground and 'interval_file' in foreground:
+        from interval_cleanup import features as clean_features
+        return clean_features(foreground['interval_file'],video,start,end)
     info = json.loads(subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0',
         '-show_entries','stream=width,height,avg_frame_rate','-of','json',str(video)]))['streams'][0]
     numerator,denominator = map(float,info['avg_frame_rate'].split('/'))

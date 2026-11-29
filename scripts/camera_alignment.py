@@ -84,11 +84,16 @@ def align(selection_file, regions_file, output, max_shift=32, max_disagreement=3
     images=[]
     for path in paths:
         with Image.open(path) as im:images.append(im.convert('RGBA'))
-    shifts,tracks=estimate(images,settings['regions'],max_shift,max_disagreement)
-    aligned,padding=translate(images,shifts)
+    tracking_images=images
+    if data.get('interval_file'):
+        from spritesheet import extract_frames
+        tracking_images=extract_frames(data['video'],indices,Path(output).parent/'registration-source')
+    shifts,tracks=estimate(tracking_images,settings['regions'],max_shift,max_disagreement)
+    scale=1
+    aligned,padding=translate(images,[round(dy*scale) for dy in shifts])
     validation=[]
     for roi in settings.get('validation_regions',[]):
-        values=[boundary(im,roi)['y'] for im in images]
+        values=[boundary(im,roi)['y'] for im in tracking_images]
         corrected=[y+dy for y,dy in zip(values,shifts)]
         before=max(values)-min(values);after=max(corrected)-min(corrected)
         if after>max_disagreement or after>before:
@@ -102,7 +107,7 @@ def align(selection_file, regions_file, output, max_shift=32, max_disagreement=3
         path=folder/f'aligned-{index}.png';im.save(path);final_paths.append(str(path))
     metadata={'method':'background_vertical_translation','reference_source_index':indices[0],
               'regions':settings['regions'],'dy':dict(zip(map(str,indices),shifts)),
-              'tracks':tracks,'padding':padding,'reference_origin_aligned':[0,padding[0]],
+              'tracks':tracks,'padding':padding,'reference_origin_aligned':[0,padding[0]/scale],
               'validation':validation,'scope':'vertical translation only; no rotation, zoom or body anchoring'}
     save(folder/'alignment.json',metadata)
     result=copy.deepcopy(data)

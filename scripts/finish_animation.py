@@ -102,7 +102,12 @@ def finish_action(video, max_side, image_profile, prompt_file, job, output,
 def finish_prepared(report, image_profile, prompt_file, job, output, max_side=None, alpha_cutoff=8,
                     background_profile=None,refine_required=True):
     """Refine only explicitly prepared selected frames; independent of their source pipeline."""
-    validate_alpha_cutoff(alpha_cutoff)
+    records = refine_frames(report, image_profile, prompt_file, job, background_profile, refine_required)
+    return finish_refined(report, records, job, output, max_side, alpha_cutoff)
+
+
+def refine_frames(report, image_profile, prompt_file, job, background_profile=None, refine_required=True):
+    """Process a complete image sequence without selecting frames or assigning playback time."""
     if type(refine_required) is not bool or (not refine_required and not background_profile):
         raise ValueError('Skipping Refine requires a reviewed boolean and background_profile')
     prompt_snapshot = Path(job) / 'refine-prompt.txt'
@@ -118,7 +123,7 @@ def finish_prepared(report, image_profile, prompt_file, job, output, max_side=No
     multiples = [alignment[dimension] for dimension in ('width', 'height')]
     if any(type(value) is not int or value <= 0 for value in multiples):
         raise ValueError('Image input alignment must be positive integers')
-    refined, records = [], []
+    records = []
     for i, path in enumerate(report['cropped_frames']):
         frame_job = Path(job) / 'refine' / f'{i:03d}'
         frame_job.mkdir(parents=True, exist_ok=True)
@@ -146,7 +151,6 @@ def finish_prepared(report, image_profile, prompt_file, job, output, max_side=No
             raise ValueError(f'Frame {i}: image output lacks transparent background or visible content')
         target = frame_job / 'refined.png'
         frame.save(target)
-        refined.append(frame)
         records.append({'source_frame_index': report['sample_indices'][i],
                         'input': str(image_input.resolve()), 'refined': str(target.resolve()),
                         'padding': [padded_size[0]-size[0], padded_size[1]-size[1]]})
@@ -156,7 +160,7 @@ def finish_prepared(report, image_profile, prompt_file, job, output, max_side=No
     report['image_edit_performed']=refine_required
     if refine_required:report['refinement_prompt'] = str(prompt_snapshot.resolve())
     if background_profile:report['background_profile']=str(Path(background_profile).resolve())
-    return finish_refined(report, records, job, output, max_side, alpha_cutoff)
+    return records
 
 
 def finish_refined(report, records, job, output, max_side=None, alpha_cutoff=8):
@@ -166,6 +170,8 @@ def finish_refined(report, records, job, output, max_side=None, alpha_cutoff=8):
     for record in records:
         with Image.open(record['refined']) as image:
             refined.append(image.convert('RGBA'))
+    if report.get('assembly_scale'):
+        refined=scale_frames(refined,report['assembly_scale'])
     frames, crop = crop_refined(refined, max_side, alpha_cutoff)
     final_paths = []
     for i, frame in enumerate(frames):

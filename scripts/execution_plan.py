@@ -289,6 +289,8 @@ class Plan:
                         if operation in ('finish', 'jump_finish') and 'prompt_file' in missing:
                             if arguments.get('refine_required') is False or (arguments.get('effects_present') and arguments.get('remove_effects_prompt_file')):
                                 missing.remove('prompt_file')
+                        if operation=='interval_cleanup' and arguments.get('refine_required') is True and not arguments.get('prompt_file'):
+                            missing.append('prompt_file')
                         if missing:
                             raise ValueError('Fill required stage arguments: '+', '.join(missing))
                     fingerprint = self.fingerprint({'operation': operation, 'args': arguments})
@@ -411,6 +413,9 @@ class Plan:
         if any(item['status'] == 'n/a' for item in items.values()):
             raise ValueError('Required visual checks cannot be skipped as n/a')
         passed = all(item['status'] == 'pass' for item in items.values())
+        step=next(s for t in self.config['tasks'] if t['id']==task for s in t['steps'] if s['id']==stage)
+        if step['operation']=='segment' and passed and type(decision.get('values',{}).get('refine_required')) is not bool:
+            raise ValueError('Segment review must record refine_required for the complete interval')
         if 'effects' in required and record.get('effects_present') is not None:
             decision.setdefault('values', {}).setdefault('effects_present', record['effects_present'])
         if 'effects' in required and passed and type(decision.get('values',{}).get('effects_present')) is not bool:
@@ -500,6 +505,10 @@ class Plan:
         spec = read(spec_path)
         current = record['result']
         joint = read(current['joint_summary']) if 'joint_summary' in current else current
+        interval_repair='interval_file' in current and 'records' in current
+        if interval_repair:
+            joint={'variants':{'clean':{'sample_indices':[r['source_frame_index'] for r in current['records']],
+                                      'refinement':current['records']}}}
         failed = current.get('review',{}).get('failed_frames',{})
         if not failed:
             raise ValueError('Failed review must identify failed_frames by variant/source index')
@@ -544,7 +553,11 @@ class Plan:
                 adopted.setdefault(variant,{})[index] = {'image':result['file'],'prompt':str(prompt.resolve()),**background_record}
         manifest = folder/'replacements.json';save(manifest,adopted)
         summary_path = Path(current['result_file'])
-        result = apply(summary_path,manifest,folder/'assembly',folder/'candidate')
+        if interval_repair:
+            from interval_cleanup import adopt
+            result=adopt(current,adopted,folder/'candidate')
+        else:
+            result = apply(summary_path,manifest,folder/'assembly',folder/'candidate')
         save(folder/'result.json',result)
         result['result_file'] = str((folder/'result.json').resolve())
         diagnostic = inspect_result(result,folder/'inspection')
@@ -626,16 +639,21 @@ class Plan:
         if target.exists():raise ValueError('Use a new diagnostic output path')
         frames=[]
         for path in paths:
-            with Image.open(path) as image:frames.append(image.convert('RGB'))
+            with Image.open(path) as image:
+                if result.get('interval_file'):
+                    from spritesheet import gif_frame
+                    frames.append(gif_frame(image.convert('RGBA')))
+                else:frames.append(image.convert('RGB'))
         if any(frame.size!=frames[0].size for frame in frames):
             raise ValueError('Selection canvas sizes differ')
         target.parent.mkdir(parents=True,exist_ok=True)
         from equal_playback import presentation
         frames,durations=presentation(frames,durations,playback)
         frames[0].save(target,format='GIF',save_all=True,append_images=frames[1:],
-                       duration=durations,loop=0,disposal=2,optimize=False)
+                       duration=durations,loop=0,disposal=2,optimize=False,
+                       **({'transparency':255,'background':255} if result.get('interval_file') else {}))
         return {'preview':str(target),'frames':len(frames),'duration_ms':sum(durations),
-                'diagnostic_only':True,'source_background_retained':True,'review_status':record['status']}
+                'diagnostic_only':True,'source_background_retained':not bool(result.get('interval_file')),'review_status':record['status']}
 
     @exclusive
     def display(self, output):

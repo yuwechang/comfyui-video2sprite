@@ -24,11 +24,7 @@
 
 大寫參數以下均為本次明確指定的數值，執行前代入，不作固定預設：
 
-```text
-python scripts/airborne_pipeline.py jump source.mp4 --rise-start RISE_START --apex APEX --fall-end FALL_END --waist-roi X0 Y0 X1 Y1 --rise-count 8 --fall-count 8 --rise-seconds 0.8 --fall-seconds 0.8 --scale RESTORE_SCALE --job work/action/finish-job --output outputs/action --image-profile .local/image-profile.json --prompt-file work/action/refine-with-effects.txt --remove-effects-prompt-file work/action/refine-without-effects.txt
-```
-
-無特效時由正式計畫輸出每段 clean 一版；有特效時輸出 `rise/`、`fall/` 各含 `variants.json` 及 `with_effects/`、`without_effects/` 兩版 PNG、GIF、JSON；`jump.json` 記錄本機結果、`joint_summary` 與原始分段參數，供局部修正後共同重建兩段。`airborne-reference/` 保存原始完整切點畫布 `reference.png` 與 `airborne-reference.json`。該 profile 記錄畫布尺寸、腰部參考區域、統一縮回倍率；不得以最終小格或裁切後角色取代完整來源基準。兩版共用同一批原始選幀、腰部定位與第一次裁切；每版各自處理，該版兩段的共用切點只送入圖片工作流一次，整組使用該版相同的第二次裁切，交界像素一致。不同版本仍各自裁切，不把其中一版處理結果作另一版輸入。
+正式計畫的 jump_selection 設定 rise_start、apex、fall_end、roi 與兩段播放秒數；jump_finish 使用一份必要清理提示詞與 background_profile，輸出 rise／fall 各一個 clean 版本。共用切點只處理一次，兩段共用尺度、定位及裁切。jump.json 保存分段資料與 joint_summary，airborne-reference 保存原始完整切點及腰部參考區域；不以最終小格代替來源基準。執行入口依 [執行計畫](execution.md)。
 
 各段的 `shared_crop_source_indices` 記錄共同裁切所用的兩段選格聯集；裁切統計因此可能包含另一段影格，並非只用該段重新裁切。
 
@@ -36,7 +32,7 @@ python scripts/airborne_pipeline.py jump source.mp4 --rise-start RISE_START --ap
 
 ## 腰部垂直定位
 
-操作順序固定：**選段 → 依動作類型取樣 → 只抽出選中影格 → 腰部定位 → 第一次共同裁切 → 只對選中影格逐張 Refine／去背 → Alpha 清理 → 再次共同裁切 → 拼表與預覽**。取樣策略及逐格時間依[影格表指引](spritesheet.md#依動作類型選幀與保留節奏)；跳躍分段維持上文的等距取樣。空中單次動作共用自適應張數；保持結束姿態時同樣明確指定 X 起點或確認無 X，所選影格的時間表原樣通過腰部定位。
+三種一般動作的正式計畫順序為：**原始遮罩選段 → 全區間必要 Refine／去特效及去背 → 清理後自適應選幀 → 原始來源腰部追蹤 → 將同一位移套至已清理選中影格 → 統一縮回與共同裁切 → 拼表與預覽**。選幀仍保留實際來源位移，不先腰部置中；只在組裝時套用已驗證的空中定位。時間表與來源幀號不變。跳躍的 rise／fall 專屬拆段仍使用上文的等距取樣與共同切點處理，不混用一般動作的自適應規則。
 
 Codex 在切點原始畫布上指定一次 `waist_roi=[x0,y0,x1,y1]`，範圍以腰部可辨識的身體與服裝特徵為主，避免只選背景或整片無紋理顏色。區域須在畫布內，兩邊至少 12 像素。腰部是最終決定的垂直定位基準，不是重新估計人體物理旋轉軸，也不是每張輪廓、面積或頭部中心。
 
@@ -48,9 +44,7 @@ Codex 在切點原始畫布上指定一次 `waist_roi=[x0,y0,x1,y1]`，範圍以
 
 前段以保存的完整空中參考圖為影片輸入，維持其畫布尺寸及角色尺度。依所選動作類型描述空中起收姿態與節奏；不自動加入地面起跳、接地或地面 Idle。需要返回起始時，回到同一空中基準。後段與地面共用依動作類型選幀及時間分配的規則，不因非等距選幀而自動縮短來源停留。
 
-```text
-python scripts/airborne_pipeline.py action source.mp4 --reference-profile outputs/action/airborne-reference/airborne-reference.json --start START --end END --seconds 0.8 --motion-type return_to_start --job work/new-action/finish-job --output outputs/new-action --image-profile .local/image-profile.json --prompt-file work/new-action/refine-with-effects.txt --remove-effects-prompt-file work/new-action/refine-without-effects.txt
-```
+一般空中動作由正式計畫建立 segment → cleanup → selection → finish；finish.reference_profile 引用已保存的 airborne_reference。選段與清理、取樣參數使用 request 分別設定，不直接重跑 airborne_pipeline action 來略過全區間清理。
 
 未指定 `--scale` 時沿用 profile 的倍率；明確指定才覆寫。來源畫布尺寸須與 profile 一致。此入口不根據動作描述或名稱分流，也不自行建立地面過渡。跳躍流程與追加空中動作使用相同腰部定位及影格整理程式。
 
@@ -58,9 +52,9 @@ python scripts/airborne_pipeline.py action source.mp4 --reference-profile output
 
 先檢查工作目錄的 `alignment.json`、`selected/`、`aligned/` 及 `alignment-preview.png`，確認腰部確實被追到、角色旋轉保留、補償無異常跳動。`matches` 使用原始來源影格索引，座標是原始畫布，尚未縮放或裁切。
 
-`--max-match-error` 預設 0.25，是色彩匹配誤差的粗略停止門檻，不是成功機率。超過時寫出診斷並停止在 Refine 前。沒有超過也必須目視檢查選中影格；誤匹配可能仍有低誤差。均勻區域、遮擋、缺失、尺寸變更或大幅重繪可能失敗，不能宣稱所有角色都適用。
+`--max-match-error` 預設 0.25，是色彩匹配誤差的粗略停止門檻，不是成功機率。超過時寫出診斷並停止成品組裝。沒有超過也必須目視檢查選中影格；誤匹配可能仍有低誤差。均勻區域、遮擋、缺失、尺寸變更或大幅重繪可能失敗，不能宣稱所有角色都適用。
 
-錯配時先確認參考區域是否合適；只在必要的選中影格上由 Codex 視覺指定腰部中心，保存成 JSON：鍵為原始影格編號的字串，值為原始畫布 `[x,y]` 數值陣列。以 `--waist-overrides work/action/waist-overrides.json` 重跑，報告記錄 `explicit_override`。只修正選中影格，不逐幀視覺判讀整段來源，也不將全部來源影格送去 Refine。
+錯配時先確認參考區域是否合適；只在必要的選中影格上由 Codex 視覺指定腰部中心，保存成 JSON：鍵為原始影格編號的字串，值為原始畫布 `[x,y]` 數值陣列。以 `--waist-overrides work/action/waist-overrides.json` 重跑，報告記錄 `explicit_override`。只修正選中影格，不逐幀視覺判讀整段來源，也不擴大已確認的清理區間。
 
 若定位輸入、區間、倍率或提示詞已改變，使用新任務目錄，避免混用已提交的圖片任務。中斷接續沿用原目錄，依既有圖片任務狀態重用完成結果，不重複提交。
 
