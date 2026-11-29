@@ -20,7 +20,9 @@ Upload a character reference and describe a movement to create a 2D game animati
 
 [Right-facing vertical jump](examples/right-facing-vertical-jump/README.en.md)
 
-![Rise GIF](examples/right-facing-vertical-jump/rise-preview.gif) ![Fall GIF](examples/right-facing-vertical-jump/fall-preview.gif)
+| **Rise** | **Fall** |
+| :---: | :---: |
+| ![Rise GIF](examples/right-facing-vertical-jump/rise-preview.gif) | ![Fall GIF](examples/right-facing-vertical-jump/fall-preview.gif) |
 
 ## One workflow, three action types
 

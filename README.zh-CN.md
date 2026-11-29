@@ -20,7 +20,9 @@
 
 [朝右原地跳](examples/right-facing-vertical-jump/README.zh-CN.md)
 
-![上升 GIF](examples/right-facing-vertical-jump/rise-preview.gif) ![下落 GIF](examples/right-facing-vertical-jump/fall-preview.gif)
+| **上升** | **下落** |
+| :---: | :---: |
+| ![上升 GIF](examples/right-facing-vertical-jump/rise-preview.gif) | ![下落 GIF](examples/right-facing-vertical-jump/fall-preview.gif) |
 
 ## 制作流程与三种动作类型
 
