@@ -27,8 +27,10 @@ flowchart TD
     N2["Set character scale and placement<br/>Leave room for the movement"] --> N3
     N3["Generate the action video in local ComfyUI"] --> N4
     N4["Analyze masks and select the complete action interval"] --> N5
-    N5["Clean and remove backgrounds from the whole interval<br/>Then select frames and make GIF and sheet"] --> N6
-    N6["Approve and receive<br/>Source video, GIF, sprite sheet and ZIP"]
+    N5["Clean every frame in the interval<br/>Remove effects as needed and remove backgrounds"] --> N6
+    N6["Adaptively select frames from the cleaned interval"] --> N7
+    N7["Build the GIF and sprite sheet"] --> N8
+    N8["Approve and receive<br/>Source video, GIF, sprite sheet and ZIP"]
 ```
 
 By default, GPT Image prepares the character pose and Python places it on a fixed wall-and-floor background. Sole contact and bottom ground space use shared settings independent of character height or crouching. Space above and to either side can expand for the action. The program fixes the wall–floor boundary instead of relying on image prompts.
