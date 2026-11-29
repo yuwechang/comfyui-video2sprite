@@ -34,15 +34,15 @@ def variant_summary(variants, output):
 
 def finish_variants(video, max_side, image_profile, prompt_file, remove_effects_prompt_file,
                     job, output, count, start, end, seconds, loop, tolerance=32, scale=1,
-                    motion_type=None, alpha_cutoff=8, lead_start=None, quality='compact',
-                    lead_refresh_ms=160,background_profile=None):
+                    motion_type=None, alpha_cutoff=8, quality='compact',
+                    background_profile=None):
     guard_inputs(job, {'video': video, 'profile': image_profile, 'keep': prompt_file,
                        'remove': remove_effects_prompt_file,'background_profile':background_profile},
                  dict(count=count, start=start, end=end, seconds=seconds, loop=loop,
                       tolerance=tolerance, scale=scale, motion_type=motion_type,
-                      lead_start=lead_start, quality=quality, lead_refresh_ms=lead_refresh_ms))
+                      quality=quality))
     report = prepare(video, Path(job) / 'shared', None, count, start, end, seconds, loop,
-                     tolerance, scale, motion_type, lead_start, quality, lead_refresh_ms)
+                     tolerance, scale, motion_type, quality)
     return finish_prepared_variants(report, image_profile, prompt_file, remove_effects_prompt_file,
                                     job, output, max_side, alpha_cutoff,background_profile)
 
@@ -87,15 +87,15 @@ def finish_prepared_variants(report, image_profile, prompt_file, remove_effects_
 
 def finish_action(video, max_side, image_profile, prompt_file, job, output,
                   count, start, end, seconds, loop, tolerance=32, scale=1, motion_type=None,
-                  alpha_cutoff=8, lead_start=None, quality='compact', lead_refresh_ms=160,background_profile=None):
+                  alpha_cutoff=8, quality='compact',background_profile=None):
     validate_alpha_cutoff(alpha_cutoff)
     guard_inputs(job, {'video': video, 'profile': image_profile, 'prompt': prompt_file,'background_profile':background_profile},
                  dict(count=count, start=start, end=end, seconds=seconds, loop=loop,
                       tolerance=tolerance, scale=scale, motion_type=motion_type,
-                      lead_start=lead_start, quality=quality, lead_refresh_ms=lead_refresh_ms))
+                      quality=quality))
     # The optional size cap belongs to the final transparent crop, not the input.
     report = prepare(video, job, None, count, start, end, seconds, loop, tolerance, scale, motion_type,
-                     lead_start, quality, lead_refresh_ms)
+                     quality)
     return finish_prepared(report, image_profile, prompt_file, job, output, max_side, alpha_cutoff,background_profile)
 
 
@@ -262,10 +262,8 @@ def main():
     parser.add_argument('--background-tolerance', type=int, default=32)
     parser.add_argument('--alpha-cutoff', type=int, default=8,
                         help='Clear alpha below this value before final crop (0 disables; default 8)')
-    parser.add_argument('--count', type=int, help='Explicit Y count; default adaptive for single actions, 8 for loops')
+    parser.add_argument('--count', type=int, help='Explicit sample count for typed motions')
     parser.add_argument('--quality', choices=('compact', 'balanced', 'smooth'), default='compact')
-    parser.add_argument('--lead-start', type=int)
-    parser.add_argument('--lead-refresh-ms', type=float, default=160)
     parser.add_argument('--start', type=int)
     parser.add_argument('--end', type=int)
     parser.add_argument('--motion-type', choices=('loop','return_to_start','hold_end_pose'))
@@ -276,7 +274,7 @@ def main():
     try:
         options = (args.job, args.output, args.count, args.start, args.end,
                    args.seconds, args.loop, args.background_tolerance, args.scale,
-                   args.motion_type, args.alpha_cutoff, args.lead_start, args.quality, args.lead_refresh_ms,args.background_profile)
+                   args.motion_type, args.alpha_cutoff, args.quality,args.background_profile)
         if args.remove_effects_prompt_file:
             result = finish_variants(args.video, args.max_side, args.image_profile, args.prompt_file,
                                      args.remove_effects_prompt_file, *options)

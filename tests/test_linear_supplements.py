@@ -24,9 +24,9 @@ class SupplementTests(unittest.TestCase):
   first=select(images,*args)[0]
   second=select([im.resize((96,128),Image.Resampling.NEAREST) for im in images],*args)[0]
   self.assertEqual(first,second)
- def test_primary_poses_and_separate_lead_in_are_preserved(self):
+ def test_primary_poses_are_preserved_without_a_source_bin(self):
   images=[pose(2+i) for i in range(20)]
-  groups,_=select(images,[0,5,19],[5,10,5],[None,(5,15),(15,20)],phases={'b':5})
+  groups,_=select(images,[0,5,19],[5,10,5],[None,(5,15),(15,20)])
   self.assertEqual(groups[0],[0]);self.assertIn(5,groups[1]);self.assertIn(19,groups[2])
  def test_no_motion_does_not_add_materials(self):
   groups,r=select([pose(2)]*20,[0,19],[10,10],[(0,10),(10,20)])

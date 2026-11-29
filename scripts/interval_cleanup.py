@@ -15,7 +15,7 @@ def load(path, video=None):
     data=json.loads(Path(path).read_text(encoding='utf-8'))
     if video and (str(Path(video).resolve())!=data['video'] or digest(video)!=data['video_sha256']):
         raise ValueError('Clean interval belongs to a different source video')
-    expected=list(range(data['lead_start'],data['end']+1))
+    expected=list(range(data['start'],data['end']+1))
     if [r['source_frame_index'] for r in data['records']]!=expected:
         raise ValueError('Clean interval must contain every source frame, in order')
     for record in data['records']:
@@ -41,7 +41,7 @@ def run(segment_file, image_profile, background_profile, job, output,
         raise ValueError('Scale must be finite and positive')
     guard_inputs(job,dict(segment=segment_file,video=segment['video'],profile=image_profile,
         background_profile=background_profile,prompt=prompt_file),dict(scale=scale,refine_required=refine_required))
-    indices=list(range(segment['lead_start'],segment['end']+1))
+    indices=list(range(segment['start'],segment['end']+1))
     images=extract_frames(segment['video'],indices,Path(job)/'source')
     original_size=list(images[0].size)
     paths=[]
@@ -109,7 +109,7 @@ def pose_inputs(path, video, output):
             if index in mapping:
                 with Image.open(mapping[index]['refined']) as image:
                     canvas.paste(image.convert('RGB'),(0,0),image.getchannel('A'))
-                    image.getchannel('A').save(masks/f'mask-{index-data["lead_start"]:04d}.png')
+                    image.getchannel('A').save(masks/f'mask-{index-data["start"]:04d}.png')
             process.stdin.write(canvas.tobytes())
         process.stdin.close()
         if process.wait():raise ValueError('Cleaned pose analysis encoding failed')

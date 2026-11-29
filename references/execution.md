@@ -79,9 +79,9 @@ video_i2v 的 values 為 description/soundscape/music；refine 為 preserve/effe
 
 一般資料流為姿態 → 共用尺度及版面 → 動作影片 → 來源概覽 → segment 選段與檢查 → cleanup 全區間必要清理、去特效及去背與檢查 → selection 選幀與檢查 → finish 裁切、拼表及 GIF 與檢查 → 打包。Idle 完成後擷取已選的完整來源畫布作後續輸入；不使用裁切後的小格。跳躍的原始選幀先確認，之後才腰部定位、共同處理及切成兩段，共用切點只處理一次。空中動作引用已保存的空中基準。
 
-`segment.args` 設定原始選段的 `motion_type`、`start`、`end`、`lead_start`、`scale`、`foreground`；省略首尾時自動提出完整區間。segment 的 effects 審查保存 effects_present 與 refine_required。`cleanup`（operation=`interval_cleanup`）接收 segment_file、圖片／去背工作流、必要提示詞與上述審查布林值，逐格處理包含 X 的整個區間；保存原始幀號、PTS、共同畫布、尺度及每張清理圖的雜湊到 interval_file。缺格、檔案改變或來源不符時拒絕選幀。`selection.args` 從 cleanup 引用 `interval_file`，設定 `count`、`quality`、`seconds` 等取樣參數，不再變更已確認區間。需鎖定人工選擇時，填入遞增唯一的 `indices` 與對應 `frame_durations_ms`，不寫 Python 重組取樣。`hold_end_pose` 的明確索引也必須提供 A／B／D，包含 B、D，且 X／Y 時長符合來源比例預算，不能藉明確索引略過前段判斷。X/Y 判斷與取樣規則仍依後段指引。
+`segment.args` 設定原始選段的 `motion_type`、`start`、`end`、`scale`、`foreground`；省略首尾時自動提出完整區間。segment 的 effects 審查保存 effects_present 與 refine_required。`cleanup`（operation=`interval_cleanup`）接收 segment_file、圖片／去背工作流、必要提示詞與上述審查布林值，逐格處理整個區間；保存原始幀號、PTS、共同畫布、尺度及每張清理圖的雜湊到 interval_file。缺格、檔案改變或來源不符時拒絕選幀。`selection.args` 從 cleanup 引用 `interval_file`，設定 `count`、`quality`、`seconds` 等取樣參數，不再變更已確認區間。需鎖定人工選擇時，填入遞增唯一的 `indices` 與對應 `frame_durations_ms`，不寫 Python 重組取樣。`hold_end_pose` 的明確索引須包含區間首尾。
 
-外部算法已算出 indices、只需展示其原始結果時，非 hold_end_pose 可明確設 `source_timing=true` 並省略 frame_durations_ms，由來源 PTS 中點覆蓋分配指定總長，採同一 20ms 量化程式。此入口不重選、不補幀，並記錄 timing_assignment；它是診斷展示的時間基準，不代表已完成節奏層。不能與明確逐格時間或 X/Y 階段混用。
+外部算法已算出 indices、只需展示其原始結果時，可明確設 `source_timing=true` 並省略 frame_durations_ms，由來源 PTS 中點覆蓋分配指定總長，採同一 20ms 量化程式。此入口不重選、不補幀，並記錄 timing_assignment；它是診斷展示的時間基準，不代表已完成節奏層。不能與明確逐格時間混用。
 
 素材在使用或生成時登錄為 role、絕對路徑、內容雜湊、位元組數，包含共用參考、依賴階段實際使用的素材、提示詞及各階段結果。打包直接消費登錄資料與成品報告，不掃描目錄、猜路徑或到最後重新蒐集。
 
@@ -141,7 +141,7 @@ python scripts/execution_plan.py --plan work/execution.json run
 
 檢查未通過時停在該階段，不會打包或解除依賴。沒有實際檢視的項目保留 pending，不預寫全 pass。程式檢查像素、透明、時間、GIF 無限重播及封存完整性；Codex 判斷意圖、動作、身份、尺度、遮擋與特效品質。兩者皆通過才完成任務。
 
-`hold_end_pose` 的 X／Y 必須在 segment 階段、全區間清理前確定：檢視主要動作之前的候選，有演出則填 `lead_start=A`，沒有則填 `lead_start=B`，以 configure 保存 segment 實際參數並重新執行選段。segment 未取得明確 A 時拒絕進入清理；低階診斷若回傳 `sampling.lead_review_required=true`，也不能標記通過。這是所有保持結束姿態任務的共用接點。
+`hold_end_pose` 在 segment 確認單一主要動作區間。起點取主要動作開始前，終點取結束姿勢首次穩定的影格。
 
 一般、空中與跳躍後處理統一輸出單一 clean 版本。effects_present 記錄選中來源的實際狀況；能由 Alpha 排除的效果可直接去背。一般三類需 Refine 時在 cleanup 提供；跳躍則在 jump_finish 提供一份包含移除與角色保留要求的 prompt_file，完成後重新計算 Alpha。
 

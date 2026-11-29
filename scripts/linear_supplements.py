@@ -2,7 +2,7 @@
 import numpy as np
 
 
-def select(images,indices,budgets,bins,start=0,phases=None,clock=None):
+def select(images,indices,budgets,bins,start=0,clock=None):
     values=np.asarray([np.asarray(im,dtype=float).reshape(-1) for im in images])/255
     energy=max(float(np.mean(np.sum(values*values,axis=1))),1e-12)
     appearance=np.asarray([np.sum(np.where(np.abs(values-v)>4/255,
@@ -19,7 +19,7 @@ def select(images,indices,budgets,bins,start=0,phases=None,clock=None):
     distances=appearance+position
     groups=[[i] for i in indices];active=[];capacity=0;cache={}
     for p,(index,budget,bounds) in enumerate(zip(indices,budgets,bins)):
-        if bounds is None or (phases and index<phases['b']):continue
+        if bounds is None:continue
         left,right=bounds
         if not start<=left<=index<right<=start+len(images):raise ValueError('Invalid supplement source bin')
         capacity+=max(0,min(budget,right-left)-1);active.append(p)

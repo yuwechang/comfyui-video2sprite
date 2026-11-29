@@ -1,8 +1,8 @@
-"""Local novelty sampling, subtle lead-in performance and source-proportional timing."""
+"""Local novelty sampling and source-proportional timing."""
 import math
 from PIL import ImageChops, ImageStat
-from source_clock import (FrameClock, QUANTUM_MS, allocate_ticks, phase_budget,
-                          representative_x, total_ticks, y_weights)
+from source_clock import (FrameClock, QUANTUM_MS, allocate_ticks,
+                          total_ticks, y_weights)
 
 PROFILES = {'compact': .75, 'balanced': .60, 'smooth': .45}
 
@@ -75,29 +75,6 @@ class AdaptiveScorer:
             spans[a, i], spans[i, b] = self.candidate(a, i), self.candidate(i, b)
         return dict(indices=sorted(selected), count=len(selected), threshold=threshold,
                     max_remaining_score=residual, stop_reason=reason, insertions=trace)
-
-
-class LeadScorer(AdaptiveScorer):
-    """X-only sensitivity to small local lead-in performances."""
-    def __init__(self,images):
-        super().__init__(images)
-        width,height=images[0].size
-        self.regions=[(x*width//4,y*height//4,(x+1)*width//4,(y+1)*height//4)
-                      for y in range(4) for x in range(4)]
-        self.local_energy=[[sum(ImageStat.Stat(im.crop(box)).sum) for box in self.regions]
-                           for im in self.images]
-        self.local_cache={}
-
-    def distance(self,a,b):
-        key=(min(a,b),max(a,b))
-        if key not in self.local_cache:
-            difference=ImageChops.difference(self.images[a],self.images[b])
-            energy=max(self.energy[a],self.energy[b],1)
-            local=max(sum(ImageStat.Stat(difference.crop(box)).sum)/
-                max(self.local_energy[a][i],self.local_energy[b][i],energy/len(self.regions),1)
-                for i,box in enumerate(self.regions))
-            self.local_cache[key]=max(super().distance(a,b),local)
-        return self.local_cache[key]
 
 
 class CurveScorer(AdaptiveScorer):
@@ -234,48 +211,15 @@ def pose_timing(images, indices, clock, start, end):
     return weights,{'method':'ordered_pose_similarity','source_bins':[[a,b] for a,b in zip(edges,edges[1:])]}
 
 
-def lead_samples(images, clock, a, b, ticks, refresh_ms, key_images=None):
-    """Keep small changes in X, adding salient poses inside existing time bins."""
-    minimum, maximum = images[0].copy(), images[0].copy()
-    for im in images[1:]:
-        minimum, maximum = ImageChops.darker(minimum, im), ImageChops.lighter(maximum, im)
-    delta=ImageChops.difference(minimum,maximum)
-    extrema=delta.getextrema()
-    static=(max(high for low,high in extrema) if delta.mode=='RGB' else extrema[1])<=4
-    key_images = images if key_images is None else key_images
-    keys = ([a + i for i in LeadScorer(key_images).select(PROFILES['compact'])['indices']]
-            if len(key_images) > 1 else [a])
-    base = representative_x(clock, a, b, ticks, refresh_ms, static)
-    if len(base['indices']) == 1:
-        return dict(indices=base['indices'], ticks=base['ticks'], static=static, refresh_ms=refresh_ms)
-    indices, durations = [], []
-    for rep, budget, (left, right) in zip(base['indices'], base['ticks'], base['source_bins']):
-        chosen = sorted({rep} | {i for i in keys if a <= i < b and left <= clock.center(i) < right})
-        if len(chosen) > budget or static:
-            chosen = [rep]
-        edges = [left] + [(clock.center(i) + clock.center(j)) / 2
-                          for i, j in zip(chosen, chosen[1:])] + [right]
-        for i, duration in zip(chosen, allocate_ticks([r-l for l, r in zip(edges, edges[1:])], budget)):
-            if indices and indices[-1] == i:
-                durations[-1] += duration
-            else:
-                indices.append(i)
-                durations.append(duration)
-    return dict(indices=indices, ticks=durations, static=static, refresh_ms=refresh_ms)
-
-
 def sample_video(video, start, end, count=None, motion_type=None, loop=False,
-                 seconds=None, quality='compact', lead_start=None, lead_refresh_ms=160,foreground=None,
+                 seconds=None, quality='compact',foreground=None,
                  sampling_method='novelty'):
-    """Explicit A=lead_start, B=start, D=end; only hold_end_pose may have X."""
     from spritesheet import sample_indices
     if quality not in PROFILES:
         raise ValueError('Unknown sampling quality')
     if sampling_method not in ('novelty','linear','cubic'):raise ValueError('Unknown sampling method')
     if motion_type not in (None, 'loop', 'return_to_start', 'hold_end_pose'):
         raise ValueError('Unknown motion type')
-    if lead_start is not None and (motion_type != 'hold_end_pose' or not 0 <= lead_start <= start):
-        raise ValueError('lead_start requires hold_end_pose and 0 <= A <= B')
     if motion_type is None:
         count = min(8, end-start+1) if count is None else count
         return sample_indices(start, end, count, loop), {'strategy': 'uniform'}
@@ -313,32 +257,14 @@ def sample_video(video, start, end, count=None, motion_type=None, loop=False,
     selection = scorer.select(PROFILES[quality], count, anchors)
     selection['method']=sampling_method
     selection['extent_anchors']=anchors
-    y = [start + i for i in selection['indices']]
-    a = start if lead_start is None else lead_start
-    budget = phase_budget(clock, a, start, end, seconds)
-    weights,timing_assignment=pose_timing(images,y,clock,start,end)
-    x = dict(indices=[], ticks=[])
-    if a < start:
-        # X retains its own subtle-motion sensitivity on the same cleaned interval.
-        xi, _ = features(video, a, start, full_rate=True,foreground=foreground)
-        x = lead_samples(xi[:-1], clock, a, start, budget['x_ticks'], lead_refresh_ms, key_images=xi)
-    indices = x['indices'] + y
-    if indices != sorted(set(indices)):
-        raise ValueError('Invalid segmented sampling order')
-    report = dict(strategy='segmented_novelty' if a < start else 'local_novelty',
-                  quality=quality, analysis_frames=len(images), analysis_size=list(images[0].size),
-                  selection=selection, phases=dict(a=a, b=start, d=end, x=x, y=dict(indices=y,source_weights_seconds=list(map(float,weights)))),
-                  source_timestamps_seconds=[float(clock.boundary(i)) for i in indices],
-                  budget=budget, review_required=True,
-                  timing_assignment=timing_assignment,
-                  lead_review_required=motion_type == 'hold_end_pose' and lead_start is None)
-    all_images = xi[:-1] + images if a < start else images
-    xtotal=float(clock.boundary(start)-clock.boundary(a))
-    xweights=[tick/sum(x['ticks'])*xtotal for tick in x['ticks']]
+    indices = [start + i for i in selection['indices']]
+    weights,timing_assignment=pose_timing(images,indices,clock,start,end)
+    report=dict(strategy='local_novelty',quality=quality,analysis_frames=len(images),
+                analysis_size=list(images[0].size),selection=selection,
+                review_required=True,timing_assignment=timing_assignment)
     from equal_playback import build
-    bins=[None]*len(x['indices'])+timing_assignment['source_bins']
-    indices,playback=build(indices,(xweights if a<start else [])+weights,seconds,
-        images=all_images,start=a,bins=bins,phases=report['phases'],clock=clock)
+    indices,playback=build(indices,weights,seconds,images=images,start=start,
+                           bins=timing_assignment['source_bins'],clock=clock)
     report.update(playback)
     report['source_timestamps_seconds']=[float(clock.boundary(i)) for i in indices]
     return indices, report

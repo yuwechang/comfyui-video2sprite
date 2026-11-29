@@ -41,7 +41,7 @@ All three types share this workflow. Segment selection, frame selection and endi
 | --- | --- | --- |
 | Loop `loop` | Walking, running, breathing, looping slides | Select one complete cycle with a natural return to its beginning. Exclude a duplicate closing pose to avoid a pause at the seam. Repeat continuously in the game. |
 | Return to start `return_to_start` | Punches or kicks that recover after the strike | Keep the starting pose, full action and first valid return pose. Play once and return to the starting state, retaining the recovery. |
-| Hold end pose `hold_end_pose` | Falling down or sitting without returning | Keep the full main action through the final pose. Process a separate lead-in separately when present, then join it into the complete animation. Play once and hold the last frame in the game. |
+| Hold end pose `hold_end_pose` | Falling down or sitting without returning | Keep one continuous interval from just before the main action starts to the first stable final pose. Play once and hold the last frame in the game. |
 
 If a hold-end-pose video repeatedly misses the intended ending, create and approve an end frame and regenerate using start and end frames. An end frame is optional.
 

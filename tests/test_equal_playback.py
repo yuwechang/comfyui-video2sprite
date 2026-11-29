@@ -94,21 +94,12 @@ class EqualPlaybackTests(unittest.TestCase):
             self.assertEqual(report['playback']['seconds'],1)
             validate(report['playback'],report['frame_durations_ms'])
 
-    def test_return_retains_both_endpoints_and_hold_retains_xy_boundary(self):
+    def test_single_actions_keep_interval_endpoints(self):
         clock=FrameClock(range(12),12)
-        for kind,a,b in [('return_to_start',0,0),('hold_end_pose',0,4),('hold_end_pose',4,4)]:
-            y=[pose(x) for x in ([3,8,16,26,32,16,8,3] if kind=='return_to_start' else [3,8,16,26,32,32,32,32])]
-            x=[pose(3)]*5
-            with patch('select_segment.features',side_effect=[(y,1),(x,1)]),patch('frame_sampling.FrameClock.read',return_value=clock):
-                indices,report=sample_video('unused',b,b+7,motion_type=kind,lead_start=a if kind=='hold_end_pose' else None)
-            self.assertTrue({b,b+7}.issubset(indices))
+        for kind in ('return_to_start','hold_end_pose'):
+            images=[pose(x) for x in [3,8,16,26,32,16,8,3 if kind=='return_to_start' else 23]]
+            with patch('select_segment.features',return_value=(images,1)) as features, patch('frame_sampling.FrameClock.read',return_value=clock):
+                indices,report=sample_video('unused',4,11,motion_type=kind)
+            self.assertEqual((indices[0],indices[-1]),(4,11))
+            self.assertEqual(features.call_count,1)
             validate(report['playback'],report['frame_durations_ms'])
-            if a<b:
-                self.assertEqual(len(report['phases']['x']['indices']),1)
-                self.assertLess(report['phases']['x']['indices'][0],b)
-                sequence=report['playback']['sequence']
-                xcount=sum(indices[cell]<b for cell in sequence)
-                self.assertAlmostEqual(xcount/len(sequence),1/3,delta=1/len(sequence))
-
-
-if __name__=='__main__':unittest.main()

@@ -280,16 +280,12 @@ def locate(images, kind, stride=1, count=None, stable_threshold=None):
                 row.update(end=b*stride-1,matching_tail=b*stride,
                            seam_distance=round(seam,5),closure=closure)
     start,tail=a*stride,b*stride
-    lead_review=(kind=='hold_end_pose' and not
-                 (a==0 or (runs and runs[0][0]==0 and runs[0][1]>=a)))
     return {'status':'selected','motion_type':kind,'start':start,
             'end':tail-1 if kind=='loop' else tail,'matching_tail':tail,
             'closure':closure,
             'loop':kind=='loop','seam_distance':round(seam,5),
             'analysis_stride':stride,'stable_threshold':threshold,
-            'review_required':True, 'lead_review_required':lead_review,
-            'lead_start':start if kind=='hold_end_pose' and not lead_review else None,
-            'lead_candidate_range':[0,start] if kind=='hold_end_pose' else None,
+            'review_required':True,
             'activity_episodes':activity_episodes if kind=='hold_end_pose' else None,
             'return_candidates':return_candidates if kind=='return_to_start' else None,
             'cycle_candidates':cycle_candidates if kind=='loop' else None,

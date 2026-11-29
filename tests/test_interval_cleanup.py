@@ -15,8 +15,8 @@ class IntervalTests(unittest.TestCase):
     def fixture(self,root):
         video=root/'source.mp4';video.write_bytes(b'source')
         segment=root/'segment.json'
-        segment.write_text(json.dumps(dict(video=str(video.resolve()),start=2,end=6,
-            lead_start=1,motion_type='hold_end_pose',scale=.5)))
+        segment.write_text(json.dumps(dict(video=str(video.resolve()),start=1,end=6,
+            motion_type='hold_end_pose',scale=.5)))
         profile=root/'profile.json';profile.write_text('{}')
         frames=[]
         for index in range(1,7):
@@ -100,7 +100,7 @@ class IntervalTests(unittest.TestCase):
             root=Path(folder);video,segment,profile,frames=self.fixture(root)
             path=root/'interval.json'
             path.write_text(json.dumps(dict(video=str(video.resolve()),video_sha256=cleanup.digest(video),
-                lead_start=1,end=6,records=[])))
+                start=1,end=6,records=[])))
             with self.assertRaisesRegex(ValueError,'every source frame'):
                 cleanup.load(path,video)
 

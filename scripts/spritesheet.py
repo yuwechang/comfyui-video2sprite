@@ -137,7 +137,7 @@ def scale_frames(frames, scale):
 
 
 def prepare(video, output, max_side, count, start, end, seconds, loop, tolerance=32, scale=1,
-            motion_type=None, lead_start=None, quality='compact', lead_refresh_ms=160):
+            motion_type=None, quality='compact'):
     if seconds <= 0:
         raise ValueError('Duration must be positive')
     folder = Path(output)
@@ -160,7 +160,7 @@ def prepare(video, output, max_side, count, start, end, seconds, loop, tolerance
         raise ValueError('Manual selection requires both start and end')
     from frame_sampling import sample_video
     indices, sampling = sample_video(video, start, end, count, motion_type, loop, seconds=seconds,
-                                     quality=quality, lead_start=lead_start, lead_refresh_ms=lead_refresh_ms)
+                                     quality=quality, )
     frames = extract_frames(video, indices, folder)
     return prepare_frames(frames, indices, folder, max_side, seconds, loop, tolerance, scale,
                           motion_type, automatic, sampling=sampling)
@@ -312,8 +312,6 @@ def main():
     parser.add_argument('--background-tolerance', type=int, default=32)
     parser.add_argument('--count', type=int, help='Explicit count (loop: playback slots; actions: primary poses); default adaptive')
     parser.add_argument('--quality', choices=('compact', 'balanced', 'smooth'), default='compact')
-    parser.add_argument('--lead-start', type=int, help='Meaningful X start A before hold_end_pose main start B')
-    parser.add_argument('--lead-refresh-ms', type=float, default=160, help='X representative cadence; never extends X time')
     parser.add_argument('--start', type=int)
     parser.add_argument('--end', type=int)
     parser.add_argument('--motion-type', choices=('loop','return_to_start','hold_end_pose'))
@@ -323,7 +321,7 @@ def main():
     args = parser.parse_args()
     result = prepare(args.video, args.output, args.max_side, args.count, args.start, args.end,
                      args.seconds, args.loop, args.background_tolerance, args.scale, args.motion_type,
-                     args.lead_start, args.quality, args.lead_refresh_ms)
+                     args.quality)
     (Path(args.output) / 'selection.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps(result, ensure_ascii=False))
 

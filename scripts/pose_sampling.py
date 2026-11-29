@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-from source_clock import FrameClock,phase_budget,QUANTUM_MS
+from source_clock import FrameClock,total_ticks,QUANTUM_MS
 
 
 def digest(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -16,36 +16,28 @@ def run_script(python,script,args):
     if result.returncode:raise ValueError('Pose sampling failed: '+(result.stdout+'\n'+result.stderr)[-2000:])
 
 
-def combine(clock,start,end,lead_start,seconds,result,x=None):
-    a=start if lead_start is None else lead_start
-    budget=phase_budget(clock,a,start,end,seconds)
-    y=result['source_indices'];yticks=[v//QUANTUM_MS for v in result['frame_durations_ms']]
-    x=x or {'indices':[],'ticks':[]}
-    indices=x['indices']+y;durations=[t*QUANTUM_MS for t in x['ticks']+yticks]
-    if indices!=sorted(set(indices)) or sum(durations)!=budget['actual_total_ms']:
-        raise ValueError('Pose/X timing budget does not match')
-    xtotal=float(clock.boundary(start)-clock.boundary(a))
-    xweights=[tick/sum(x['ticks'])*xtotal for tick in x['ticks']]
-    return indices,{'source_coverage_seconds':xweights+result['source_weights'],'strategy':'segmented_pose' if a<start else 'pose_transition',
-        'method':'pose','major_indices':result['source_major_indices'],
-        'added_indices':result['source_added_indices'],'frame_durations_ms':durations,
-        'phases':{'a':a,'b':start,'d':end,'x':x,'y':{'indices':y,'ticks':yticks}},'budget':budget,
-        'source_timestamps_seconds':[float(clock.boundary(i)) for i in indices],
-        'review_required':True,'lead_review_required':lead_start is None,
-        'manual_frame_selection':False,'target_count':None}
+def combine(clock,start,end,seconds,result):
+    indices=result['source_indices']
+    durations=result['frame_durations_ms']
+    if (not indices or indices!=sorted(set(indices)) or indices[0]!=start
+            or indices[-1]!=end or sum(durations)!=total_ticks(seconds)*QUANTUM_MS):
+        raise ValueError('Pose timing or interval endpoints do not match')
+    return indices,dict(source_coverage_seconds=result['source_weights'],strategy='pose_transition',
+        method='pose',major_indices=result['source_major_indices'],added_indices=result['source_added_indices'],
+        frame_durations_ms=durations,source_timestamps_seconds=[float(clock.boundary(i)) for i in indices],
+        review_required=True,manual_frame_selection=False,target_count=None)
 
 
-def sample(video,start,end,output,seconds,motion_type,pose,foreground,lead_start=None,lead_refresh_ms=160):
+def sample(video,start,end,output,seconds,motion_type,pose,foreground):
     if motion_type not in ('return_to_start','hold_end_pose'):
         raise ValueError('Pose sampling supports return_to_start and hold_end_pose; choose another explicit method for other types')
     if not pose or not pose.get('model'):raise ValueError('Pose sampling requires pose.model and an environment with mediapipe')
     if not foreground:raise ValueError('Pose sampling requires foreground Alpha for occlusion evidence')
     python=pose.get('python',sys.executable);model=str(Path(pose['model']).resolve())
-    clock=FrameClock.read(video);a=start if lead_start is None else lead_start
+    clock=FrameClock.read(video)
     steps=[float(clock.boundary(i+1)-clock.boundary(i)) for i in range(len(clock.pts))]
     if max(steps)-min(steps)>1e-4:raise ValueError('Pose extraction currently requires constant frame rate')
     seconds=1 if seconds is None else seconds
-    budget=phase_budget(clock,a,start,end,seconds)
     root=Path(output).resolve()/'pose-analysis';root.mkdir(parents=True,exist_ok=True)
     analysis_video=video;clean_masks=None
     if 'interval_file' in foreground:
@@ -53,7 +45,7 @@ def sample(video,start,end,output,seconds,motion_type,pose,foreground,lead_start
         analysis_video,clean_masks=pose_inputs(foreground['interval_file'],video,root/'clean-input')
     # Explicit contract enables restart without silently recomputing a changed job.
     names=('pose_sampling.py','pose_reliability.py','pose_appearance.py','pose_keyframes.py','pose_transitions.py')
-    contract={'video':digest(video),'model':digest(model),'start':start,'end':end,'a':a,
+    contract={'video':digest(video),'model':digest(model),'start':start,'end':end,
         'seconds':seconds,'foreground':foreground,'python':python,
         'foreground_profile':digest(foreground['profile']) if foreground.get('profile') else None,
         'code':{name:digest(Path(__file__).with_name(name)) for name in names}}
@@ -77,20 +69,13 @@ def sample(video,start,end,output,seconds,motion_type,pose,foreground,lead_start
     transitions=root/'transition';transition_file=transitions/'report.json'
     if not transition_file.exists():
         run_script(python,'pose_transitions.py',['--video',analysis_video,'--landmarks',keyframes/'landmarks.json',
-            '--keyframes',keyframe_file,'--seconds',budget['y_ticks']*QUANTUM_MS/1000,
+            '--keyframes',keyframe_file,'--seconds',total_ticks(seconds)*QUANTUM_MS/1000,
             '--motion-type',motion_type,'--output',transitions])
     result=json.loads(transition_file.read_text())
     if result.get('status')=='input_rejected':raise ValueError('Pose transitions rejected: '+str(result.get('quality')))
     from pose_appearance import load
     load(report['appearance_contract'],analysis_video,start,end)
-    x=None
-    if a<start:
-        from select_segment import features
-        from frame_sampling import lead_samples
-        images,_=features(video,a,start,full_rate=True,foreground=foreground)
-        x=lead_samples(images[:-1],clock,a,start,budget['x_ticks'],lead_refresh_ms,key_images=images)
-    indices,sampling=combine(clock,start,end,lead_start,seconds,result,x)
-    if motion_type!='hold_end_pose':sampling['lead_review_required']=False
+    indices,sampling=combine(clock,start,end,seconds,result)
     sampling.update(pose_report=str(keyframe_file),pose_landmarks=str(keyframes/'landmarks.json'),
         pose_transition_report=str(transition_file),pose_contract=str(state),
         pose_evidence=report['appearance_contract'],reliability_policy=report['reliability_policy'])

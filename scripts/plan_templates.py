@@ -10,10 +10,10 @@ def ref(task, stage, key):
 def cleaned_sampling_steps(identifier, root, select_args, image_profile):
     """Raw segment review precedes complete interval cleanup and adaptive sampling."""
     segment_args={k:v for k,v in select_args.items() if k in
-        ('video','motion_type','scale','start','end','lead_start','foreground','source_overview','source_checks')}
+        ('video','motion_type','scale','start','end','foreground','source_overview','source_checks')}
     segment_args['output']=root+'/segment'
     sample_args={k:v for k,v in select_args.items() if k not in
-        ('foreground','start','end','lead_start')}
+        ('foreground','start','end')}
     sample_args['interval_file']=ref(identifier,'cleanup','interval_file')
     return [dict(id='segment',operation='segment',args=segment_args),
         dict(id='cleanup',operation='interval_cleanup',args=dict(

@@ -394,8 +394,6 @@ class Plan:
         if record['result_fingerprint'] != self.fingerprint(record['result']):
             raise ValueError('Review artifacts changed')
         decision = read(decision_path)
-        if record['result'].get('sampling',{}).get('lead_review_required'):
-            raise ValueError('Confirm X/Y with an explicit lead_start (A, or B for no X) before review')
         required = read(record['review_request'])['required_items']
         items = decision.get('items', {})
         if set(items) != set(required):

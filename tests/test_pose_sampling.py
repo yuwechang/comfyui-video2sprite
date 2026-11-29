@@ -11,14 +11,13 @@ from workflow_ops import selection
 
 
 class FormalPoseTests(unittest.TestCase):
-    def test_pose_timing_preserves_independent_x_budget(self):
+    def test_pose_timing_covers_complete_interval(self):
         clock=FrameClock([i/10 for i in range(10)],1)
         result={'source_indices':[2,5,9],'source_major_indices':[2,9],
-                'source_added_indices':[5],'source_weights':[.2,.4,.2],'frame_durations_ms':[200,400,200]}
-        indices,report=combine(clock,2,9,0,1,result,{'indices':[0,1],'ticks':[5,5]})
-        self.assertEqual(indices,[0,1,2,5,9])
+                'source_added_indices':[5],'source_weights':[.2,.4,.2],'frame_durations_ms':[250,500,250]}
+        indices,report=combine(clock,2,9,1,result)
+        self.assertEqual(indices,[2,5,9])
         self.assertEqual(sum(report['frame_durations_ms']),1000)
-        self.assertEqual(report['phases']['x']['ticks'],[5,5])
         self.assertEqual(report['major_indices'],[2,9])
         self.assertIsNone(report['target_count'])
 

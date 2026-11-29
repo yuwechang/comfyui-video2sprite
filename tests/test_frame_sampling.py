@@ -39,13 +39,6 @@ class SamplingTests(unittest.TestCase):
             else:
                 self.assertGreater(len(frames),3)
 
-    def test_rgb_lead_static_detection_is_independent_of_y_scoring(self):
-        from frame_sampling import lead_samples
-        images=[Image.new('RGB',(48,64),(40,50,60)) for _ in range(4)]
-        result=lead_samples(images,FrameClock(range(5),5),0,4,20,160)
-        self.assertTrue(result['static'])
-        self.assertEqual(len(result['indices']),1)
-
     def test_curve_pruning_preserves_anchors_and_checks_every_merged_span(self):
         from frame_sampling import CurveScorer
         images=[pose(x) for x in (2,3,8,16,26,30,26,16,8,3,2)]
@@ -76,8 +69,8 @@ class SamplingTests(unittest.TestCase):
         for method in ('linear','cubic'):
             self.assertEqual(CurveScorer(images,method,range(5)).select(.01)['indices'],list(range(5)))
 
-    def test_local_motion_is_not_diluted_by_large_moving_region(self):
-        from frame_sampling import AdaptiveScorer,LeadScorer,CurveScorer
+    def test_curve_and_novelty_share_global_distance(self):
+        from frame_sampling import AdaptiveScorer,CurveScorer
         images=[]
         for step in range(3):
             image=Image.new('L',(48,64))
@@ -85,7 +78,6 @@ class SamplingTests(unittest.TestCase):
             draw.rectangle((0,0,47,45),fill=(100,110,0)[step])
             draw.rectangle((step*12,48,step*12+8,63),fill=220)
             images.append(image)
-        self.assertGreater(LeadScorer(images).distance(0,1),.75)
         global_score=AdaptiveScorer(images).distance(0,1)
         self.assertLess(global_score,.75)
         self.assertEqual(CurveScorer(images,'cubic',range(3)).distance(0,1),global_score)
@@ -182,7 +174,7 @@ class SamplingTests(unittest.TestCase):
             airborne_pipeline.action('source.mp4', 'ref.json', 2, 10, 3, 'job', 'out', 'image.json',
                                      'prompt.txt', .6, scale=1)
         select.assert_called_once_with('source.mp4', 2, 10, 3, 'return_to_start', False,
-                                      seconds=.6, quality='compact', lead_start=None, lead_refresh_ms=160)
+                                      seconds=.6, quality='compact')
         self.assertEqual(finish.call_args.args[1], [2,7,10])
         self.assertEqual(finish.call_args.kwargs['sampling'], {'strategy':'test'})
 

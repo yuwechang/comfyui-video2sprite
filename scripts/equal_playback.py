@@ -45,7 +45,7 @@ def presentation(frames,durations,playback=None):
     return frames,durations
 
 
-def build(indices, weights, seconds, *, images=None, start=0, bins=None, phases=None, clock=None):
+def build(indices, weights, seconds, *, images=None, start=0, bins=None, clock=None):
     """Reuse source proportions without a predetermined FPS/slot budget.
 
     Source coverage supplies equal playback slots. Supplements minimize held
@@ -62,7 +62,7 @@ def build(indices, weights, seconds, *, images=None, start=0, bins=None, phases=
     groups=[[i] for i in indices];supplementation=None
     if images is not None and bins is not None:
         from linear_supplements import select
-        groups,supplementation=select(images,indices,counts,bins,start,phases,clock)
+        groups,supplementation=select(images,indices,counts,bins,start,clock=clock)
     frames, repeats = [], []
     for position, (representative, budget) in enumerate(zip(indices, counts)):
         chosen=groups[position]

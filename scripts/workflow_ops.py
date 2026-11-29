@@ -88,7 +88,7 @@ def source(video, output):
             'video':str(Path(video).resolve()), 'source_frames':len(clock.pts)}
 
 
-def segment(video, output, motion_type, scale=1, start=None, end=None, lead_start=None,
+def segment(video, output, motion_type, scale=1, start=None, end=None,
             foreground=None, source_overview=None, source_checks=None):
     from select_segment import select
     from source_clock import FrameClock
@@ -100,16 +100,10 @@ def segment(video, output, motion_type, scale=1, start=None, end=None, lead_star
             mask_output=Path(output)/'analysis-masks' if foreground else None)
         if candidate['status']!='selected':raise ValueError('No clear complete motion interval')
         start,end=candidate['start'],candidate['end']
-        if motion_type=='hold_end_pose' and lead_start is None:lead_start=candidate.get('lead_start')
     clock=FrameClock.read(video)
     if not isinstance(start,int) or not isinstance(end,int) or not 0<=start<end<len(clock.pts):
         raise ValueError('Require valid complete source interval')
-    if motion_type=='hold_end_pose' and lead_start is None:
-        raise ValueError('Confirm lead_start A (or B for no X) before interval cleanup')
-    lead_start=start if lead_start is None else lead_start
-    if not 0<=lead_start<=start or (motion_type!='hold_end_pose' and lead_start!=start):
-        raise ValueError('Only hold_end_pose supports a leading X interval')
-    result=dict(video=str(Path(video).resolve()),start=start,end=end,lead_start=lead_start,
+    result=dict(video=str(Path(video).resolve()),start=start,end=end,
         motion_type=motion_type,scale=scale,source_overview=source_overview,source_checks=source_checks)
     if candidate:result.update(candidate=candidate,**{k:candidate[k] for k in ('analysis_metadata','analysis_masks') if k in candidate})
     target=Path(output)/'segment.json';save(target,result)
@@ -117,7 +111,7 @@ def segment(video, output, motion_type, scale=1, start=None, end=None, lead_star
 
 
 def selection(video, output, seconds, motion_type, scale=1, start=None, end=None,
-              count=None, lead_start=None, quality='compact', lead_refresh_ms=160, source_overview=None,
+              count=None, quality='compact', source_overview=None,
               indices=None, frame_durations_ms=None, source_checks=None,foreground=None,sampling_method='novelty',
               source_timing=False,pose=None,interval_file=None):
     from spritesheet import extract_frames
@@ -128,18 +122,17 @@ def selection(video, output, seconds, motion_type, scale=1, start=None, end=None
         from interval_cleanup import load
         interval=load(interval_file,video)
         if motion_type!=interval['motion_type']:raise ValueError('Clean interval motion type differs')
-        for name,value in (('start',start),('end',end),('lead_start',lead_start)):
+        for name,value in (('start',start),('end',end)):
             if value is not None and value!=interval[name]:raise ValueError('Do not change the cleaned motion interval')
-        start,end,lead_start=(interval[k] for k in ('start','end','lead_start'))
-        if motion_type!='hold_end_pose':lead_start=None
+        start,end=interval['start'],interval['end']
         scale=interval['frame_scale']
         foreground={'interval_file':str(Path(interval_file).resolve())}
     seconds=1 if seconds is None else seconds
     if source_timing and not indices:raise ValueError('Source timing requires explicit nonempty indices')
     if indices is not None:
         if source_timing:
-            if frame_durations_ms is not None or motion_type=='hold_end_pose':
-                raise ValueError('Source midpoint timing requires no explicit durations and no X/Y hold phases')
+            if frame_durations_ms is not None:
+                raise ValueError('Source midpoint timing requires no explicit durations')
             from source_clock import FrameClock,y_weights,allocate_ticks,total_ticks,QUANTUM_MS
             clock=FrameClock.read(video)
             frame_durations_ms=[tick*QUANTUM_MS for tick in allocate_ticks(
@@ -149,20 +142,8 @@ def selection(video, output, seconds, motion_type, scale=1, start=None, end=None
         sampling = {'strategy':'explicit','frame_durations_ms':frame_durations_ms}
         if source_timing:sampling['timing_assignment']={'method':'source_timestamp_midpoints'}
         if motion_type == 'hold_end_pose':
-            from source_clock import FrameClock, phase_budget
-            if any(v is None for v in (lead_start,start,end)):
-                raise ValueError('Explicit hold_end_pose indices require lead_start A, start B, end D')
-            if (len(indices)!=len(frame_durations_ms) or start not in indices
-                    or indices[-1]!=end or indices[0]<lead_start):
-                raise ValueError('Explicit hold_end_pose indices must cover B..D and stay within A..D')
-            budget=phase_budget(FrameClock.read(video),lead_start,start,end,seconds)
-            x=[i for i in indices if i<start]
-            if (sum(t for i,t in zip(indices,frame_durations_ms) if i<start)!=budget['x_ms']
-                    or sum(frame_durations_ms)!=budget['actual_total_ms']):
-                raise ValueError('Explicit X/Y durations must match the source-proportional phase budget')
-            sampling.update(phases={'a':lead_start,'b':start,'d':end,
-                'x':{'indices':x},'y':{'indices':[i for i in indices if i>=start]}},
-                budget=budget,lead_review_required=False)
+            if start is None or end is None or not indices or indices[0]!=start or indices[-1]!=end:
+                raise ValueError('Explicit hold_end_pose indices must include both endpoints')
     elif start is None and end is None:
         from select_segment import select
         candidate = select(video,motion_type,count,foreground=foreground,
@@ -171,17 +152,14 @@ def selection(video, output, seconds, motion_type, scale=1, start=None, end=None
         if candidate['status'] != 'selected':
             raise ValueError('No clear interval; inspect original source '+str(Path(video).resolve()))
         start,end = candidate['start'],candidate['end']
-        if motion_type=='hold_end_pose' and lead_start is None and candidate.get('lead_start') is not None:
-            lead_start=candidate['lead_start']
     if indices is None:
         if sampling_method=='pose':
             if count is not None:raise ValueError('Pose sampling computes its own frame count')
             from pose_sampling import sample
-            indices,sampling,seconds=sample(video,start,end,output,seconds,motion_type,pose,foreground,
-                lead_start,lead_refresh_ms)
+            indices,sampling,seconds=sample(video,start,end,output,seconds,motion_type,pose,foreground)
         else:
             indices,sampling = sample_video(video,start,end,count,motion_type,motion_type=='loop',
-                seconds=seconds,quality=quality,lead_start=lead_start,lead_refresh_ms=lead_refresh_ms,foreground=foreground,
+                seconds=seconds,quality=quality,foreground=foreground,
                 sampling_method=sampling_method)
         if sampling_method=='pose':
             from equal_playback import build

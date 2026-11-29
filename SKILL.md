@@ -41,9 +41,9 @@ description: 使用本機 ComfyUI 將角色參考圖製作成各姿態的 Idle �
 
 編寫前段提示詞時，讀取 [前段提示詞參考](references/prompts.md)。依建立新姿態或微調既有姿態選圖，使用可替換的姿態與動作版型；先判斷動作是否容易生成特效，再選擇省略效果段、白色打擊或白色尾跡樣板。優先考慮可去除性，保持與人物及裝備分離。該指引包含 H3 基本格式、模型技能可用時的銜接及視覺檢查方式，不依賴本次對話或開發者的本機提示詞檔案。
 
-取得影片後，依 [影格表與預覽](references/spritesheet.md)及正式執行計畫完成 segment → cleanup → selection → finish → package。原始分析遮罩只用於選段；確認完整區間與 X/Y 後，cleanup 對區間內全部來源影格做必要 Refine／去特效，再逐格產生 Alpha。清理結果通過檢查後，selection 才用這批透明影格執行自適應選幀與等時播放分配；finish 直接使用已清理的選中影格裁切、拼表與預覽，不重新 Refine 或去背。保留原始幀號、PTS、共同尺度與各格位移。跳躍拆段及空中腰部定位依其專屬指引。
+取得影片後，依 [影格表與預覽](references/spritesheet.md)及正式執行計畫完成 segment → cleanup → selection → finish → package。原始分析遮罩只用於選段；確認完整區間 後，cleanup 對區間內全部來源影格做必要 Refine／去特效，再逐格產生 Alpha。清理結果通過檢查後，selection 才用這批透明影格執行自適應選幀與等時播放分配；finish 直接使用已清理的選中影格裁切、拼表與預覽，不重新 Refine 或去背。保留原始幀號、PTS、共同尺度與各格位移。跳躍拆段及空中腰部定位依其專屬指引。
 
-`loop`、`return_to_start`、`hold_end_pose` 共用自適應選幀與等時播放序列，預設每輪 1 秒。最終序列 N 格就以 N FPS 播放；以補入來源影格或重複引用同格表達節奏，不設定固定 FPS，也不延長總長。三類各自的循環接點、返回姿勢及 X/Y 分段定義不變。本機 animation.json 保存 playback.sequence 與 fps；交付使用 TXT 說明播放資料，不封存 JSON。GIF 是相同序列的時間量化預覽。完整規則見[影格表與預覽](references/spritesheet.md#等時播放序列)。
+`loop`、`return_to_start`、`hold_end_pose` 共用自適應選幀與等時播放序列，預設每輪 1 秒。最終序列 N 格就以 N FPS 播放；以補入來源影格或重複引用同格表達節奏，不設定固定 FPS，也不延長總長。三類各自的循環接點、返回姿勢及結束姿勢各有對應規則。本機 animation.json 保存 playback.sequence 與 fps；交付使用 TXT 說明播放資料，不封存 JSON。GIF 是相同序列的時間量化預覽。完整規則見[影格表與預覽](references/spritesheet.md#等時播放序列)。
 
 真人 CFR 的返回起始／保持結束姿態動作，優先依[正式姿態選幀](references/pose-sampling.md)設定 sampling_method=pose，讓 Python 一次完成選段、主要姿態、遮擋影像補充、節奏補幀與時間分配；不手選格號、指定格數或逐片調門檻。Loop、跳躍分段與其他畫風保留各自入口，不把本方法默認擴散。多張影片參考的牆地不一致時，依[影片生成](references/generation.md)的 keyframe_background 統一背景，不重繪人物裝備。首次生成預設約 3 秒，來源至少需要一次完整可用的演出。
 

@@ -265,16 +265,6 @@ class ExecutionTests(unittest.TestCase):
                 plan.review('animation-0','select',path)
             self.assertFalse((root/'animation-0/finish').exists())
 
-    def test_hold_selection_cannot_pass_without_x_review(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);plan=self.fixture(root);config=json.loads(plan.path.read_text())
-            config['tasks'][0]['steps'][0]['args']['motion_type']='hold_end_pose'
-            plan.path.write_text(json.dumps(config));plan=execution.Plan(plan.path)
-            result=plan.run()
-            with self.assertRaisesRegex(ValueError,'explicit lead_start'):
-                self.decision(plan,result['requests'][0],root)
-            self.assertFalse((root/'animation-0/finish').exists())
-
     def test_unknown_operation_rejects_invalid_plan_before_execution(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);plan=self.fixture(root)

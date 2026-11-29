@@ -55,8 +55,6 @@ class SegmentTests(unittest.TestCase):
         self.assertEqual(result['status'],'selected')
         self.assertEqual(result['start'],3)
         self.assertGreater(sum(row['retained_major_phase'] for row in result['activity_episodes']),1)
-        self.assertFalse(result['lead_review_required'])
-        self.assertEqual(result['lead_start'],result['start'])
     def test_settled_return_does_not_wait_for_later_exact_baseline_match(self):
         images=[pose(x) for x in [2,2,2,8,16,24,16,8]+[3]*5+[2]*4]
         result=locate(images,'return_to_start',stable_threshold=.01)
@@ -87,7 +85,6 @@ class SegmentTests(unittest.TestCase):
         images=[pose(x) for x in [2,2,2,3,3,3,8,14,20,26,26,26,29,30,30,30]]
         result=locate(images,'hold_end_pose',stable_threshold=.01)
         self.assertEqual((result['start'],result['end']),(5,13))
-        self.assertEqual(result['lead_candidate_range'],[0,5])
 
     def test_static_clip_is_not_a_loop(self):
         self.assertEqual(locate([pose(8)]*20,'loop')['status'],'needs_review')
