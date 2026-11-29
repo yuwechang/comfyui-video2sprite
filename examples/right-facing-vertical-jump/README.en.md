@@ -36,6 +36,10 @@ The source preview shows frames 12–47. Takeoff starts at frame 13, the shared 
 
 ![Identify the jump interval and cut points](source-frames.png)
 
+- Cyan: rise · 13, 14, 15, 18, 20, 22, 24
+- Pink: fall · 24, 27, 32, 37, 41, 43, 44, 45
+- Yellow: shared apex 24
+
 ## 6. Cleanup and background removal for every interval frame
 
 Remove the background from every frame from 13 to 45. Each pair shows the source frame and its transparent result.
