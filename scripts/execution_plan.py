@@ -412,7 +412,7 @@ class Plan:
             raise ValueError('Required visual checks cannot be skipped as n/a')
         passed = all(item['status'] == 'pass' for item in items.values())
         step=next(s for t in self.config['tasks'] if t['id']==task for s in t['steps'] if s['id']==stage)
-        if step['operation']=='segment' and passed and type(decision.get('values',{}).get('refine_required')) is not bool:
+        if step['operation'] in ('segment','jump_segment') and passed and type(decision.get('values',{}).get('refine_required')) is not bool:
             raise ValueError('Segment review must record refine_required for the complete interval')
         if 'effects' in required and record.get('effects_present') is not None:
             decision.setdefault('values', {}).setdefault('effects_present', record['effects_present'])

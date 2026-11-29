@@ -194,14 +194,38 @@ def selection(video, output, seconds, motion_type, scale=1, start=None, end=None
     return {**result,'selection_file':str((Path(output)/'selection.json').resolve())}
 
 
-def jump_selection(video, output, rise_start, apex, fall_end, roi, rise_seconds, fall_seconds,
-                   rise_count=8, fall_count=8, scale=1, source_overview=None, source_checks=None):
-    from spritesheet import sample_indices,extract_frames
-    from airborne import validate_roi
-    rise = sample_indices(rise_start,apex,rise_count,False)
-    fall = sample_indices(apex,fall_end,fall_count,False)
+def jump_segment(video, output, rise_start, apex, fall_end, scale=1,
+                 source_overview=None, source_checks=None):
     if not rise_start < apex < fall_end:
         raise ValueError('Require rise_start < apex < fall_end')
+    result = segment(video, output, 'hold_end_pose', scale, rise_start, fall_end,
+                     source_overview=source_overview, source_checks=source_checks)
+    result['apex'] = apex
+    return result
+
+
+def jump_selection(video, output, rise_start, apex, fall_end, roi, rise_seconds, fall_seconds,
+                   rise_count=8, fall_count=8, scale=1, source_overview=None, source_checks=None, interval_file=None):
+    from spritesheet import sample_indices,extract_frames
+    from airborne import validate_roi
+    if not rise_start < apex < fall_end:
+        raise ValueError('Require rise_start < apex < fall_end')
+    phase_sampling = None
+    if interval_file:
+        from frame_sampling import sample_video
+        from interval_cleanup import load
+        interval = load(interval_file, video)
+        if (rise_start, fall_end) != (interval['start'], interval['end']):
+            raise ValueError('Jump bounds must match the cleaned interval')
+        foreground = {'interval_file': interval_file}
+        rise, rise_sampling = sample_video(video, rise_start, apex, motion_type='hold_end_pose',
+                                          seconds=rise_seconds, foreground=foreground)
+        fall, fall_sampling = sample_video(video, apex, fall_end, motion_type='hold_end_pose',
+                                          seconds=fall_seconds, foreground=foreground)
+        phase_sampling = {'rise': rise_sampling, 'fall': fall_sampling}
+    else:
+        rise = sample_indices(rise_start, apex, rise_count, False)
+        fall = sample_indices(apex, fall_end, fall_count, False)
     indices = sorted(set(rise+fall))
     images = extract_frames(video,indices,output)
     validate_roi(images[indices.index(apex)],roi)
@@ -211,6 +235,10 @@ def jump_selection(video, output, rise_start, apex, fall_end, roi, rise_seconds,
     result = dict(video=str(Path(video).resolve()),selected_frames=paths,sample_indices=indices,
         rise=rise,fall=fall,apex=apex,roi=roi,rise_seconds=rise_seconds,fall_seconds=fall_seconds,scale=scale,
         source_overview=source_overview,source_checks=source_checks)
+    if phase_sampling:
+        cleaned = {record['source_frame_index']: record['refined'] for record in interval['records']}
+        result.update(interval_file=interval_file, phase_sampling=phase_sampling,
+                      raw_apex=paths[indices.index(apex)], selected_frames=[cleaned[i] for i in indices])
     save(Path(output)/'selection.json',result)
     return {**result,'selection_file':str((Path(output)/'selection.json').resolve())}
 
@@ -228,16 +256,28 @@ def jump_finish(selection_file, image_profile, prompt_file, job, output, effects
     for path in data['selected_frames']:
         with Image.open(path) as image:images.append(image.convert('RGBA'))
     reference = images[data['sample_indices'].index(data['apex'])]
+    if data.get('raw_apex'):
+        with Image.open(data['raw_apex']) as raw:reference = raw.convert('RGBA')
     profile = create_reference(reference,data['roi'],Path(output)/'airborne-reference',data['scale'])
     joint_output = Path(job)/'joint-result'
-    result = selected_finish(data['video'],data['sample_indices'],reference.convert('RGB'),data['roi'],
-        job,joint_output,image_profile,prompt_file,data['rise_seconds']+data['fall_seconds'],
-        scale=data['scale'],max_side=max_side,motion_type='hold_end_pose',selected_frames=images,
-        alpha_cutoff=alpha_cutoff,remove_effects_prompt_file=None,
-        background_profile=background_profile,refine_required=refine_required)
-    result = clean(result,joint_output)
+    if data.get('phase_sampling'):
+        joint_selection = Path(job)/'joint-selection.json'
+        # Joint assembly establishes geometry; each phase supplies its own playback.
+        seconds = max(data['rise_seconds'] + data['fall_seconds'], len(data['sample_indices']) * .02)
+        save(joint_selection, {**data, 'seconds': seconds, 'motion_type': 'hold_end_pose', 'sampling': {}})
+        result = finish(joint_selection, image_profile, None, job, joint_output,
+                        effects_present, max_side=max_side, alpha_cutoff=alpha_cutoff,
+                        reference_profile=profile, background_profile=background_profile,
+                        refine_required=False)
+    else:
+        result = selected_finish(data['video'],data['sample_indices'],reference.convert('RGB'),data['roi'],
+            job,joint_output,image_profile,prompt_file,data['rise_seconds']+data['fall_seconds'],
+            scale=data['scale'],max_side=max_side,motion_type='hold_end_pose',selected_frames=images,
+            alpha_cutoff=alpha_cutoff,remove_effects_prompt_file=None,
+            background_profile=background_profile,refine_required=refine_required)
+        result = clean(result,joint_output)
     result = split_jump(result,data['rise'],data['fall'],data['apex'],job,output,data['rise_seconds'],
-                       data['fall_seconds'],profile,joint_output/'variants.json')
+                       data['fall_seconds'],profile,joint_output/'variants.json',data.get('phase_sampling'))
     result['reference_image'] = str((Path(output)/'airborne-reference/reference.png').resolve())
     save(Path(output)/'jump.json',result)
     return result
@@ -356,9 +396,9 @@ def frames(video, indices, output):
 from interval_cleanup import run as interval_cleanup
 
 OPERATIONS = {'segment':segment, 'interval_cleanup':interval_cleanup, 'camera_alignment':camera_alignment, 'pose_reference':pose_reference, 'image': image, 'geometry': geometry, 'video': video, 'selection': selection,
-              'source': source, 'jump_selection': jump_selection, 'jump_finish': jump_finish, 'finish': finish, 'corrections': corrections, 'frames': frames}
+              'source': source, 'jump_segment': jump_segment, 'jump_selection': jump_selection, 'jump_finish': jump_finish, 'finish': finish, 'corrections': corrections, 'frames': frames}
 
-REVIEWS = {'segment':['coverage','effects','body_scale'],
+REVIEWS = {'jump_segment':['coverage','effects','body_scale'],'segment':['coverage','effects','body_scale'],
            'interval_cleanup':['coverage','identity','body_scale','background','effects'],
            'jump_selection':['coverage','timing','effects','body_scale'],
            'camera_alignment':['alignment','coverage','body_scale'],

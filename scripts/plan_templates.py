@@ -143,12 +143,18 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
         if not jump:
             steps.extend(cleaned_sampling_steps(identifier,root,select_args,image_profile))
         else:
-            steps.append({'id':'selection','operation':'jump_selection' if jump else 'selection','args':select_args})
+            jump_steps = cleaned_sampling_steps(identifier, root, select_args, image_profile)
+            jump_steps[0]['operation'] = 'jump_segment'
+            jump_steps[0]['args'].update(rise_start=None, apex=None, fall_end=None)
+            for field, key in [('rise_start','start'), ('apex','apex'), ('fall_end','end')]:
+                jump_steps[2]['args'][field] = ref(identifier, 'segment', key)
+            jump_steps[2]['operation'] = 'jump_selection'
+            steps.extend(jump_steps)
         finish_args = {'selection_file':ref(identifier,'selection','selection_file'),
             'image_profile':image_profile,'prompt_file':None,'remove_effects_prompt_file':None,
             'background_profile':'.local/background-profile.json',
             'effects_present':ref(identifier,'selection','review.values.effects_present'),
-            'refine_required':False if not jump else ref(identifier,'selection','review.values.refine_required'),
+            'refine_required':False,
             'job':root+'/finish-job','output':out}
         if item['entry_reference']=='airborne':
             finish_args['reference_profile'] = ref(jump_ids[stance],'finish','airborne_reference')

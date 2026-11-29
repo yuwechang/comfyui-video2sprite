@@ -36,7 +36,7 @@ Python 的 `select_segment.py` 以低解析度數值分析提出候選，並保�
 ## 依動作類型選幀與保留節奏
 
 
-未指定類型的手動區間維持等距取樣；跳躍拆出的上升、下落段也維持各段等距，見[空中處理](airborne.md)。
+未指定類型的手動區間維持等距取樣；跳躍拆出的上升、下落段各自自適應取樣，見[空中處理](airborne.md)。
 
 `return_to_start` 與 `hold_end_pose` 使用 `scripts/frame_sampling.py`，地面與空中共用：
 
@@ -92,7 +92,7 @@ cleanup 先處理 start..end的每一格，不預先裁成各格自己的包圍�
 
 `animation.json` 保存 `playback.mode=equal_slots`、`fps`、`seconds`、`slot_seconds`、`sequence`、`frames` 與 GIF 量化資料；`sampling` 保留選幀停止原因、來源時間。成品裁切、空中腰部定位與素材修正不得更動 sequence。交付驗證同時核對序列、FPS、總長、GIF 順序與時間，不能只驗證總秒數。數值一致不代表已確認主觀流暢度。
 
-未指定動作類型、跳躍拆段及明確 source_timing 診斷入口保留其用途，不靜默套用新的動作選幀。明確 indices/frame_durations_ms 是原始結果診斷入口，不代表已建立上述遊戲序列。
+未指定動作類型及明確 source_timing 診斷入口保留其用途，不靜默套用新的動作選幀。明確 indices/frame_durations_ms 是原始結果診斷入口，不代表已建立上述遊戲序列。
 
 ## 選幀後的鏡頭補償
 

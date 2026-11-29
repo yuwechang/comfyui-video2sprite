@@ -75,9 +75,9 @@ video_i2v 的 values 為 description/soundscape/music；refine 為 preserve/effe
 {"selection_file":{"from":"normal-idle.selection","key":"selection_file"},"effects_present":{"from":"normal-idle.selection","key":"review.values.effects_present"}}
 ```
 
-`from` 是 `task.stage`，`key` 是結果欄位路徑，陣列索引使用數字。只讀取已完成階段，不自行搜尋相似檔案。正式 operation：`camera_alignment`、`pose_reference`、`image`、`geometry`、`video`、`source`、`segment`、`interval_cleanup`、`selection`、`jump_selection`、`finish`、`jump_finish`、`corrections`、`frames`、`package`。這些介面串接既有功能，前後段模組不讀取角色計畫；協調層透過明確輸出同步角色索引。
+`from` 是 `task.stage`，`key` 是結果欄位路徑，陣列索引使用數字。只讀取已完成階段，不自行搜尋相似檔案。正式 operation：`camera_alignment`、`pose_reference`、`image`、`geometry`、`video`、`source`、`segment`、`jump_segment`、`interval_cleanup`、`selection`、`jump_selection`、`finish`、`jump_finish`、`corrections`、`frames`、`package`。這些介面串接既有功能，前後段模組不讀取角色計畫；協調層透過明確輸出同步角色索引。
 
-一般資料流為姿態 → 共用尺度及版面 → 動作影片 → 來源概覽 → segment 選段與檢查 → cleanup 全區間必要清理、去特效及去背與檢查 → selection 選幀與檢查 → finish 裁切、拼表及 GIF 與檢查 → 打包。Idle 完成後擷取已選的完整來源畫布作後續輸入；不使用裁切後的小格。跳躍的原始選幀先確認，之後才腰部定位、共同處理及切成兩段，共用切點只處理一次。空中動作引用已保存的空中基準。
+一般資料流為姿態 → 共用尺度及版面 → 動作影片 → 來源概覽 → segment 選段與檢查 → cleanup 全區間必要清理、去特效及去背與檢查 → selection 選幀與檢查 → finish 裁切、拼表及 GIF 與檢查 → 打包。Idle 完成後擷取已選的完整來源畫布作後續輸入；不使用裁切後的小格。跳躍走同一流程，先確認離地、頂點與接地前的來源幀，清理完整空中區間後才分別自適應選幀。兩段共用腰部定位、共同裁切及同一張頂點影格。空中動作引用已保存的空中基準。
 
 `segment.args` 設定原始選段的 `motion_type`、`start`、`end`、`scale`、`foreground`；省略首尾時自動提出完整區間。segment 的 effects 審查保存 effects_present 與 refine_required。`cleanup`（operation=`interval_cleanup`）接收 segment_file、圖片／去背工作流、必要提示詞與上述審查布林值，逐格處理整個區間；保存原始幀號、PTS、共同畫布、尺度及每張清理圖的雜湊到 interval_file。缺格、檔案改變或來源不符時拒絕選幀。`selection.args` 從 cleanup 引用 `interval_file`，設定 `count`、`quality`、`seconds` 等取樣參數，不再變更已確認區間。需鎖定人工選擇時，填入遞增唯一的 `indices` 與對應 `frame_durations_ms`，不寫 Python 重組取樣。`hold_end_pose` 的明確索引須包含區間首尾。
 
@@ -112,7 +112,7 @@ python scripts/execution_plan.py --plan work/execution.json configure --task TAS
 
 使用者要求查看未通過或待檢查的選幀結果時，可用 `execution_plan.py --plan PLAN preview-selection --task TASK --stage selection --output diagnostic.gif`。此入口直接以已保存的 selected_frames 與 frame_durations_ms 產生無限重播診斷 GIF，保留選幀資料的共同畫布；正式清理後選幀保持透明，原始診斷入口保持原背景。不重選、不再去背、不改 review 或任務狀態；須說明這是測試結果而非合格成品。它不是每次執行的固定步驟，也不能用假通過的 review 代替診斷展示。
 
-segment 審查的 values 保存 effects_present 與 refine_required 布林值，判斷範圍為整個選定區間。來源清楚、無需修復時 refine_required=false，cleanup 仍對每一格產生 Alpha；有重疊特效、色彩污染或需修復的模糊時為 true，先 Refine 再計算 Alpha，不套用原遮罩。cleanup 全部影格通過檢查後才選幀，finish 不再提交圖片工作流。專屬 jump_finish 仍依跳躍流程接收 refine_required。
+segment 審查的 values 保存 effects_present 與 refine_required 布林值，判斷範圍為整個選定區間。來源清楚、無需修復時 refine_required=false，cleanup 仍對每一格產生 Alpha；有重疊特效、色彩污染或需修復的模糊時為 true，先 Refine 再計算 Alpha，不套用原遮罩。cleanup 全部影格通過檢查後才選幀，finish 不再提交圖片工作流。跳躍同樣在 cleanup 完成影像處理。
 
 需要補充已明確取得的實際素材時，用 `declare-materials --task TASK --file MATERIALS_JSON` 登錄角色名稱到檔案絕對路徑的對應；不掃描目錄。只允許未完成任務，不可覆寫既有角色名稱。影片設定、實際提交的工作流與任務紀錄可透過此入口保存在本機；登錄不表示會自動加入 ZIP。影格分析自動登錄原尺寸遮罩與來源索引對照。
 
@@ -143,7 +143,7 @@ python scripts/execution_plan.py --plan work/execution.json run
 
 `hold_end_pose` 在 segment 確認單一主要動作區間。起點取主要動作開始前，終點取結束姿勢首次穩定的影格。
 
-一般、空中與跳躍後處理統一輸出單一 clean 版本。effects_present 記錄選中來源的實際狀況；能由 Alpha 排除的效果可直接去背。一般三類需 Refine 時在 cleanup 提供；跳躍則在 jump_finish 提供一份包含移除與角色保留要求的 prompt_file，完成後重新計算 Alpha。
+一般、空中與跳躍後處理統一輸出單一 clean 版本。effects_present 記錄選中來源的實際狀況；能由 Alpha 排除的效果可直接去背。需要 Refine 時在 cleanup 提供一份包含移除與角色保留要求的 prompt_file，完成後重新計算 Alpha。
 
 ## 針對未通過影格補救
 
