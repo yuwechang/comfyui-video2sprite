@@ -28,7 +28,7 @@ Python이 투명 캐릭터를 고정된 회색 벽과 바닥에 합성하고 비
 
 실제 입력 이미지와 프롬프트로 원본 영상을 생성합니다. 이 페이지에서 MP4를 바로 재생할 수 있습니다.
 
-https://github.com/user-attachments/assets/6b31e8b1-269a-4600-b9ef-f2bab983f4d9
+https://github.com/user-attachments/assets/6606ee8f-ec1b-42b9-b4e5-ce4ab4730c6a
 
 ## 5. 분석, 구간 및 프레임 선택
 

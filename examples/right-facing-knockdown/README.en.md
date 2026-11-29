@@ -28,7 +28,7 @@ Python composites the transparent character onto a fixed gray wall and floor, pr
 
 Generate the source video from the actual input image and action prompt. Play the MP4 directly on this page.
 
-https://github.com/user-attachments/assets/a1d714cd-62f4-4cdc-9cc2-197c9ca5bb94
+https://github.com/user-attachments/assets/1dc7d5c2-4411-4c72-a00c-ab94e22afec6
 
 ## 5. Analysis, segment and frame selection
 

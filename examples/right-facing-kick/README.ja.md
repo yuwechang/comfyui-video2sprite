@@ -28,7 +28,7 @@ Pythonで透明なキャラクターを固定の灰色の壁と床に合成し�
 
 実際の入力画像とプロンプトから元動画を生成します。このページ内で MP4 を直接再生できます。
 
-https://github.com/user-attachments/assets/25daf0a6-c07f-41ee-990f-53d32e1b0eae
+https://github.com/user-attachments/assets/040f102c-2239-4393-8beb-d85bf187995d
 
 ## 5. 解析・区間とコマの選択
 

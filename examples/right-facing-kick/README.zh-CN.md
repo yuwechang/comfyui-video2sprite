@@ -28,7 +28,7 @@ Python 将透明角色合成到固定灰墙和地面，保持角色比例并预�
 
 根据实际输入图和动作提示词生成来源视频。可在本页直接播放 MP4。
 
-https://github.com/user-attachments/assets/25daf0a6-c07f-41ee-990f-53d32e1b0eae
+https://github.com/user-attachments/assets/040f102c-2239-4393-8beb-d85bf187995d
 
 ## 5. 分析、选段与选帧
 
