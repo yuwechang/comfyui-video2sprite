@@ -1,31 +1,53 @@
-# 開始姿勢に戻る (`return_to_start`) · 右向きの地上キック
+# 開始姿勢へ戻る `return_to_start` · 右向きキック
 
 [繁體中文](README.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md) · [English](README.en.md)
 
-[ホームに戻る](../../README.ja.md)
+[ホームへ戻る](../../README.ja.md)
 
-## 入力例
+構えから蹴り、足を戻すまでを残します。1回再生して開始姿勢へ戻ります。
 
-> アップロードした参考画像から `$comfyui-video2sprite` で右向きの地上キックを作ってください。基準サイズは 256 です。
+## 1. キャラクター参考画像
 
-承認済みの GPT Image の構えと基準サイズ 256 を使用します。元の 73 フレームから主要な 8 姿勢を選び、移行用に 14 フレームを追加しました。ゲームでは操作ごとに一度再生し、構えに戻ります。再生するセル番号は ZIP 内の `playback.sequence` に記録されています。
+参考画像と希望する動作から開始します。本例の基準サイズは 256 です。
 
-[元のキャラクター参考画像](character-reference.png) · [GPT Image の立ち姿](combat-stance.png) · [ComfyUI に渡した開始フレーム](video-input.png)
+![キャラクター参考画像](character-reference.png)
 
-## 成果物
+## 2. GPT Image の静止姿勢
 
-1. **元動画**
+この一連の例は上のキャラクター画像から新たに制作しました。歩行には新しい通常の静止立ち姿を使用し、キックとノックダウンは今回生成した戦闘の構えを共有します。向き、視線、中立的な照明を確認して使用し、別の待機動画は作成しません。
 
-   [元動画 (MP4)](https://cdn.jsdelivr.net/gh/yuwechang/comfyui-video2sprite@main/examples/right-facing-kick/source-compatible.mp4)
+![GPT Image の静止姿勢](combat-stance.png)
 
-2. **GIF プレビュー**
+## 3. Python による動画入力画像
 
-   ![右向きの地上キック · GIF プレビュー](preview.gif)
+Pythonで透明なキャラクターを固定の灰色の壁と床に合成し、体の比率を保ったまま左右と上に動作の余白を設けます。両姿態で足元の余白と壁・床の境界を共有します。今回の3本はすべて開始画像のみを使い、終了画像は使いません。
 
-3. **スプライトシート**
+![Python による動画入力画像](video-input.png)
 
-   ![右向きの地上キック · スプライトシート](spritesheet.png)
+## 4. ComfyUI の元動画
 
-4. **素材 ZIP**
+実際の入力画像とプロンプトから元動画を生成します。このページ内で MP4 を直接再生できます。
 
-   [素材 ZIP](kick-assets.zip)
+https://github.com/user-attachments/assets/25daf0a6-c07f-41ee-990f-53d32e1b0eae
+
+## 5. 解析・区間とコマの選択
+
+元動画全体を73コマに分解し、人物マスクで背景の影響を除きます。青緑の枠は選択区間、黄色の枠は選択コマです。元コマ番号は0から始まります。
+
+![解析・区間とコマの選択](analysis-selection.png)
+
+## 6. 必要な修正と背景除去
+
+3枚ずつ、同じ元コマの入力 → 修正後 → 背景除去と共通トリミング後を示します。選択コマだけを処理します。修正不要の場合は Refine を省略し、UNCHANGED と表示します。市松模様は透明部分の表示です。
+
+![必要な修正と背景除去](frame-processing.png)
+
+## 7. 最終結果
+
+透過コマからシートと GIF を作成します。GIF は確認用に繰り返します。ゲーム内の再生は本例の動作種類に従います。
+
+![GIF プレビュー](preview.gif)
+
+![最終スプライトシート](spritesheet.png)
+
+結果：素材9枚、等時間の再生枠15個、15 FPS、1回1秒です。姿勢の保持は同じコマの繰り返しで表し、GIFも同じ再生順序を使います。

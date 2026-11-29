@@ -1,31 +1,53 @@
-# Return to the starting pose (`return_to_start`) · Right-facing ground kick
+# Return to start `return_to_start` · Right-facing kick
 
 [繁體中文](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **English**
 
 [Back to home](../../README.en.md)
 
-## Example prompt
+Start in a combat guard, kick and recover fully. Play once and return to the starting pose.
 
-> Use `$comfyui-video2sprite` to make a right-facing ground kick from my uploaded character reference. Use a base size of 256.
+## 1. Character reference
 
-The kick starts from the approved GPT Image combat stance at a base size of 256. The program kept eight main poses and added 14 transition frames from 73 source frames. In game, one trigger plays one kick before returning to the combat idle. The ZIP records the cell order in `playback.sequence`.
+Start with the uploaded character and requested movement. This example uses a base character size of 256.
 
-[Original character reference](character-reference.png) · [GPT Image standing pose](combat-stance.png) · [Actual first frame sent to ComfyUI](video-input.png)
+![Character reference](character-reference.png)
 
-## Deliverables
+## 2. Static starting pose from GPT Image
 
-1. **Source video**
+These examples were regenerated from the character reference above. Walking uses a newly generated normal static stance; kick and knockdown share the newly generated combat stance from this batch. Facing, gaze and neutral lighting are checked before use. No extra idle video is generated.
 
-   [Source video (MP4)](https://cdn.jsdelivr.net/gh/yuwechang/comfyui-video2sprite@main/examples/right-facing-kick/source-compatible.mp4)
+![Static starting pose from GPT Image](combat-stance.png)
 
-2. **GIF preview**
+## 3. Video input prepared by Python
 
-   ![Right-facing ground kick · GIF preview](preview.gif)
+Python composites the transparent character onto a fixed gray wall and floor, preserves proportions and leaves room above and to the sides. Both stances share the same ground margin and wall–floor boundary. All three source videos use one starting frame, without an end frame.
 
-3. **Sprite sheet**
+![Video input prepared by Python](video-input.png)
 
-   ![Right-facing ground kick · Sprite sheet](spritesheet.png)
+## 4. Source video from ComfyUI
 
-4. **Asset ZIP**
+Generate the source video from the actual input image and action prompt. Play the MP4 directly on this page.
 
-   [Asset ZIP](kick-assets.zip)
+https://github.com/user-attachments/assets/25daf0a6-c07f-41ee-990f-53d32e1b0eae
+
+## 5. Analysis, segment and frame selection
+
+Split the entire source video into 73 frames and use foreground masks to exclude background interference. All source frames appear below: cyan outlines mark the selected interval; yellow outlines mark selected frames. Source numbering starts at zero.
+
+![Analysis, segment and frame selection](analysis-selection.png)
+
+## 6. Cleanup and final background removal
+
+Each triplet shows the same source frame: processing input → cleaned image → transparent result after background removal and common cropping. Only selected frames are processed. If cleanup is unnecessary, Refine is skipped and the middle panel reads UNCHANGED. The checkerboard only visualizes transparency.
+
+![Cleanup and final background removal](frame-processing.png)
+
+## 7. Final result
+
+Arrange the transparent frames into a sprite sheet and generate a GIF to check the movement. GIFs repeat for viewing; game playback follows this action type.
+
+![GIF preview](preview.gif)
+
+![Final sprite sheet](spritesheet.png)
+
+Result: 9 source-derived images, 15 equal-duration playback slots, 15 FPS and one second per animation. Repeated frame references encode holds; the GIF uses the same playback sequence.

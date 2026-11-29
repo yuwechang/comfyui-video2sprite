@@ -1,31 +1,53 @@
-# 마지막 자세 유지 (`hold_end_pose`) · 피격 후 뒤로 넘어지기
+# 끝 자세 유지 `hold_end_pose` · 피격 후 넘어지기
 
 [繁體中文](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **한국어** · [English](README.en.md)
 
-[홈으로 돌아가기](../../README.ko.md)
+[홈으로](../../README.ko.md)
 
-## 요청 예시
+피격, 균형 상실, 넘어짐과 마지막 누운 자세까지 보존합니다. 한 번 재생한 뒤 마지막 프레임을 유지합니다.
 
-> 다음은 피격 후 넘어지는 동작입니다. 오른쪽을 향한 전투 자세에서 뒤로 넘어지고 바닥에 누운 자세를 유지해 주세요.
+## 1. 캐릭터 참고 이미지
 
-승인한 전투 자세와 기준 크기 256을 재사용합니다. 원본 73프레임에서 10프레임을 선택하고 Refine과 BiRefNet으로 충격파와 배경을 제거했습니다. 게임에서는 한 번 재생하고 상태가 바뀔 때까지 마지막 프레임을 유지합니다.
+캐릭터 이미지와 원하는 동작에서 시작합니다. 이 예시의 기준 크기는 256입니다.
 
-[캐릭터 원본 참고 이미지](../right-facing-kick/character-reference.png) · [GPT Image 시작 자세](../right-facing-kick/combat-stance.png) · [ComfyUI에 사용한 첫 프레임](../right-facing-kick/video-input.png)
+![캐릭터 참고 이미지](../right-facing-kick/character-reference.png)
 
-## 결과물
+## 2. GPT Image의 정적 시작 자세
 
-1. **원본 영상**
+이번 예제는 위 캐릭터 참고 이미지부터 새로 제작했습니다. 걷기는 새 일반 정지 자세를 사용하며 킥과 넘어지기는 이번에 생성한 전투 정지 자세를 공유합니다. 방향, 시선, 중립 조명을 확인한 뒤 사용하며 별도의 대기 영상은 만들지 않습니다.
 
-   [브라우저에서 MP4 재생](https://cdn.jsdelivr.net/gh/yuwechang/comfyui-video2sprite@main/examples/right-facing-knockdown/source-compatible.mp4)
+![GPT Image의 정적 시작 자세](../right-facing-kick/combat-stance.png)
 
-2. **GIF 미리보기**
+## 3. Python으로 영상 입력 이미지 준비
 
-   ![피격 후 뒤로 넘어지기 · GIF 미리보기](preview.gif)
+Python이 투명 캐릭터를 고정된 회색 벽과 바닥에 합성하고 비율을 유지하며 좌우와 위쪽에 동작 공간을 둡니다. 두 자세는 발밑 여백과 벽·바닥 경계를 공유합니다. 세 원본 영상 모두 시작 이미지만 사용하며 끝 이미지는 없습니다.
 
-3. **스프라이트 시트**
+![Python으로 영상 입력 이미지 준비](video-input.png)
 
-   ![피격 후 뒤로 넘어지기 · 스프라이트 시트](spritesheet.png)
+## 4. ComfyUI 원본 영상
 
-4. **소재 ZIP**
+실제 입력 이미지와 프롬프트로 원본 영상을 생성합니다. 이 페이지에서 MP4를 바로 재생할 수 있습니다.
 
-   [소재 ZIP](knockdown-assets.zip)
+https://github.com/user-attachments/assets/a1d714cd-62f4-4cdc-9cc2-197c9ca5bb94
+
+## 5. 분석, 구간 및 프레임 선택
+
+원본 영상 전체를 73프레임으로 분리하고 캐릭터 마스크로 배경의 영향을 제외합니다. 청록색 테두리는 선택 구간, 노란색은 선택 프레임입니다. 원본 프레임 번호는 0부터 시작합니다.
+
+![분석, 구간 및 프레임 선택](analysis-selection.png)
+
+## 6. 필요한 정리와 최종 배경 제거
+
+세 칸씩 같은 원본 프레임의 입력 → 정리 후 → 배경 제거와 공통 자르기 후를 보여 줍니다. 선택한 프레임만 처리합니다. 정리가 불필요하면 Refine을 생략하고 UNCHANGED로 표시합니다. 체크무늬는 투명 영역 표시용입니다.
+
+![필요한 정리와 최종 배경 제거](frame-processing.png)
+
+## 7. 최종 결과
+
+투명 프레임으로 시트와 GIF를 만듭니다. GIF는 확인용으로 반복하며 게임에서는 해당 동작 유형의 재생 방식을 따릅니다.
+
+![GIF 미리보기](preview.gif)
+
+![최종 스프라이트 시트](spritesheet.png)
+
+결과: 소재 이미지 15장, 동일 시간 재생 항목 40개, 40 FPS, 한 회 1초입니다. 자세 유지는 같은 프레임을 반복 참조하며 GIF도 같은 재생 순서를 사용합니다.

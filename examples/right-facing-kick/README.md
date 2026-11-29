@@ -1,41 +1,53 @@
-# 回到起始姿態（`return_to_start`）· 朝右地面踢擊
+# 返回起始姿態 `return_to_start` · 朝右地面踢擊
 
 **繁體中文** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [English](README.en.md)
 
 [回到主頁](../../README.md)
 
-把插畫角色做成 2D 遊戲用的地面踢擊，角色基準大小為 256。
+從戰鬥架勢起腳、踢出並收腿，保留完整收招，播放一次後回到起始姿態。
 
-角色從戰鬥站姿起腳，朝右踢出，收腿落地後回到可接下一個動作的戰鬥姿態。遊戲中每次觸發播放一次，播完接回角色的戰鬥待機。GIF 在聊天或文件中持續重播，方便看清動作。
+## 1. 角色參考圖
 
-## 使用者怎麼說
+從使用者提供的角色圖與動作需求開始；本例角色基準大小為 256。
 
-> 將上傳的角色參考圖，用 `$comfyui-video2sprite` 做出朝右的地面踢擊。角色基準大小用 256。
+![角色參考圖](character-reference.png)
 
-從角色參考圖生成靜態戰鬥站姿。站姿確認後，程式補足踢擊所需的演出空間，將版面處理後的圖片直接送入 ComfyUI 作為踢擊影片首幀。
+## 2. GPT Image 靜態站姿
 
-[原始角色參考圖](character-reference.png) · [GPT Image 戰鬥站姿](combat-stance.png) · [實際送入 ComfyUI 的首幀](video-input.png)
+本批範例從上方角色參考圖重新製作。走路使用新產生的一般靜態站姿；踢擊與倒地共用本批新產生的戰鬥靜態站姿。檢查朝向、視線及中性照明後使用，沒有另外製作 Idle 影片。
 
-## 交付成果
+![GPT Image 靜態站姿](combat-stance.png)
 
-1. **來源影片**
+## 3. Python 準備影片輸入圖
 
-   [在瀏覽器播放 MP4](https://cdn.jsdelivr.net/gh/yuwechang/comfyui-video2sprite@main/examples/right-facing-kick/source-compatible.mp4)
+Python 將透明角色合成至固定灰牆與地面，保留原角色比例，預留左右及上方演出空間。兩種姿態共用場地：腳底到下緣及牆地交界的位置固定。本次三個來源皆使用單一首幀，沒有尾幀。
 
-2. **GIF 預覽**
+![Python 準備影片輸入圖](video-input.png)
 
-   ![朝右踢擊的GIF 預覽](preview.gif)
+## 4. ComfyUI 來源影片
 
-3. **Sprite Sheet**
+由實際影片輸入圖與動作提示詞生成來源影片。可在本頁直接播放 MP4。
 
-   ![朝右踢擊的 22 格 Sprite Sheet](spritesheet.png)
+https://github.com/user-attachments/assets/25daf0a6-c07f-41ee-990f-53d32e1b0eae
 
-4. **素材 ZIP**
+## 5. 分析、選段與選幀
 
-   [下載踢擊素材 ZIP](kick-assets.zip)
+來源影片完整拆成 73 張影格，再用角色遮罩排除背景干擾。下圖展示所有來源影格：青框是選定區間，黃框是選中的影格，來源幀號從 0 開始。
 
-來源影片中的白色尾跡可與成品對照。程式從 73 張來源影格選出 8 個主要姿勢，再從有變化的區間補入 14 格。選中的 22 格經 Refine 與 BiRefNet 處理後，輸出透明成品。
+![分析、選段與選幀](analysis-selection.png)
 
-**遊戲引擎中的播放節奏**
+## 6. 必要清理與成品去背
 
-遊戲引擎可依專案需求設定播放速率。素材 ZIP 裡的 `variants/clean/animation.json` 提供 `playback.sequence`，可依序讀取其中的 Sprite Sheet 格號（從 0 開始）。
+每組三格是同一來源影格的「處理輸入 → 清理後 → 去背及共同裁切後的透明成品」。只處理選中的影格；沒有清理需求時，略過 Refine，圖中標示 UNCHANGED。棋盤格僅用來顯示透明區域。
+
+![必要清理與成品去背](frame-processing.png)
+
+## 7. 最後成品
+
+將透明影格排成 Sprite Sheet，並製作 GIF 檢查動作。GIF 持續重播方便觀看；遊戲中的播放方式依本例動作類型。
+
+![GIF 預覽](preview.gif)
+
+![最終影格表](spritesheet.png)
+
+本例結果：9 張素材影格、15 個等時播放項目、15 FPS，每輪 1 秒。需要延長姿勢時重複引用影格，GIF 使用同一播放序列。
