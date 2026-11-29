@@ -16,6 +16,8 @@
 
 [停在结束姿势 (`hold_end_pose`) · 受击倒地](examples/right-facing-knockdown/README.zh-CN.md)
 
+[朝右原地跳](examples/right-facing-vertical-jump/README.zh-CN.md)
+
 ![受击倒地 · GIF 预览](examples/right-facing-knockdown/preview.gif)
 
 ## 制作流程与三种动作类型

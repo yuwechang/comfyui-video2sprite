@@ -16,6 +16,8 @@
 
 [마지막 자세 유지 (`hold_end_pose`) · 피격 후 뒤로 넘어지기](examples/right-facing-knockdown/README.ko.md)
 
+[오른쪽 제자리 점프](examples/right-facing-vertical-jump/README.ko.md)
+
 ![피격 후 뒤로 넘어지기 · GIF 미리보기](examples/right-facing-knockdown/preview.gif)
 
 ## 공통 제작 흐름과 세 가지 동작 유형

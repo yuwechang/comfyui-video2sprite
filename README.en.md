@@ -16,6 +16,8 @@ Upload a character reference and describe a movement to create a 2D game animati
 
 [Hold the final pose (`hold_end_pose`) · Backward knockdown](examples/right-facing-knockdown/README.en.md)
 
+[Right-facing vertical jump](examples/right-facing-vertical-jump/README.en.md)
+
 ![Backward knockdown · GIF preview](examples/right-facing-knockdown/preview.gif)
 
 ## One workflow, three action types

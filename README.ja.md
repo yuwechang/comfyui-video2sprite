@@ -16,6 +16,8 @@
 
 [終了姿勢を保持する (`hold_end_pose`) · 被弾して後方に倒れる](examples/right-facing-knockdown/README.ja.md)
 
+[右向きの垂直ジャンプ](examples/right-facing-vertical-jump/README.ja.md)
+
 ![被弾して後方に倒れる · GIF プレビュー](examples/right-facing-knockdown/preview.gif)
 
 ## 共通の制作手順と3種類の動作
