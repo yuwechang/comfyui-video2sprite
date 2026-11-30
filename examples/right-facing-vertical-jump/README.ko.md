@@ -28,7 +28,7 @@
 
 위 시작 이미지와 제자리 점프 프롬프트로 로컬 ComfyUI에서 전체 동작을 생성합니다.
 
-https://github.com/user-attachments/assets/7b7ae9c7-004d-4558-aca0-a276abee25d7
+[원본 영상 재생](source.mp4)
 
 ## 5. 마스크 분석과 전체 동작 구간
 

@@ -28,7 +28,7 @@
 
 使用上方首幀與原地跳提示詞，在本機 ComfyUI 生成完整動作。
 
-https://github.com/user-attachments/assets/7b7ae9c7-004d-4558-aca0-a276abee25d7
+[播放來源影片](source.mp4)
 
 ## 5. 遮罩分析與完整動作選段
 
