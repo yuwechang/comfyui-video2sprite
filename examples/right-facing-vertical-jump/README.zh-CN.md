@@ -28,7 +28,7 @@
 
 用上方首帧和原地跳提示词在本机 ComfyUI 生成完整动作。
 
-[播放来源视频](source.mp4)
+https://github.com/user-attachments/assets/183aaec4-4aee-4a95-a7ab-32870334e9cc
 
 ## 5. 遮罩分析与完整动作选段
 

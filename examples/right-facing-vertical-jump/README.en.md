@@ -28,7 +28,7 @@ Reuse the Python-composited gray wall and floor from the walk example as the act
 
 Generate the complete jump in local ComfyUI from the first frame above and the jump prompt.
 
-[Play source video](source.mp4)
+https://github.com/user-attachments/assets/183aaec4-4aee-4a95-a7ab-32870334e9cc
 
 ## 5. Mask analysis and complete motion interval
 
