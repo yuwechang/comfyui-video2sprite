@@ -36,24 +36,21 @@ Python 保持角色畫布尺寸，四邊內距為 `ceil(短邊×3%)`。角色等
 
 ## 建立影片演出版面
 
-生成前用既有 geometry 版面入口預留演出空間。以完整動作的預期外沿評估肢體、髮尾、衣帶、裝備與位移；踢擊須能容納完全伸腿，跳躍須考慮最高點。基本留白不足時，用 expand_horizontal、expand_top 或 expand_bottom 加大空間，維持角色基準與接地錨點。從新畫布取得生成尺寸與縮回倍率，生成後依影片指引掃描碰邊。
+生成前用 geometry 建立演出空間。檢視完整動作預期會涵蓋的肢體、髮尾、衣帶、裝備及位移。生成後依影片指引檢查是否碰邊。
 
 ### 固定牆地場地（預設）
 
 正常製作使用 background_mode=stage：GPT Image 準備完整角色與姿態，優先使用透明背景；不要要求它精確畫出牆地交界或底部距離。已有不透明站姿也可沿用，由 background_profile 的 BiRefNet 只分離人物，再交給 Python 合成。
 
-角色尺度 S、地面設定及動作留白分開：左右與上方依 S 及動作需要擴充；腳底到畫布下緣 ground_margin 固定預設 40，牆地交界在接地線上方 wall_offset 固定預設 26。這兩項是共用場地像素（縮回成品尺度後），不乘角色尺寸、不依姿勢重算；首次值以參考圖的牆地關係為依據，後續成人、小孩或屈膝角色都沿用，不再各自找腳踝決定交界。生成倍率及像素預算變動時，只一起換算到生成像素，不能改變縮回後的共用距離。整數像素取整允許最多一個生成像素的誤差。
+固定版型以原圖角色從最高可見點到已確認鞋底錨點的高度決定畫布。畫布寬高比為 40:27，上限 3840×2160。版面以畫布高 H 定位：頭頂安全線 H/4，腳底線 7H/8，牆地交界在腳底線上方 H/16。站姿可用高度為 5H/8。成人和小孩各自按原圖角色高度取得畫布；只有超出可用範圍時等比例縮小。像素位置按整數取整。
 
-Python 建立固定灰牆與較暗地面、合成人物及接觸陰影。ground_anchor 必須是經檢查的鞋底接地基準，不是陰影下緣或牆地線。人物沿共用來源尺度等比例放置，鞋底對齊接地線；不能把不同姿態各自拉成同一高度。首次根據完整身體比例確定尺度；多姿態沿用 canonical preparation.json 的 reference_geometry，不同來源畫布仍明確提供 source_coordinate_scale。
+鞋底錨點有三條垂直站位線，依序為 W/4、W/2、3W/4（W 為畫布寬）。生成前，依完整動作方向檢查角色、頭髮、裝備及道具的演出範圍。一側需要較多空間時，選另一側站位；不確定時先用中線。生成後檢查整段影片。左側出框可向右移，右側出框可向左移，再以新任務目錄生成。用同一 canonical preparation.json 的 reference_geometry 共用同角色的版面、倍率與接地基準，屈膝姿態保留自身身體比例。不同來源畫布請提供 source_coordinate_scale。ground_anchor 是已檢查的鞋底接地基準。預設由 Python 合成灰牆、暗地面和接觸陰影。
 
 ```text
-python scripts/prepare_character.py --image pose.png --background-mode stage --ground-anchor X Y --ground-margin 40 --wall-offset 26 --side 256 --background-profile .local/background-profile.json --video-profile .local/profile.json --job work/stage-job --output outputs/action-input
+python scripts/prepare_character.py --image pose.png --background-mode stage --ground-anchor X Y --side 256 --background-profile .local/background-profile.json --job work/stage-job --output outputs/action-input
 ```
 
-正常使用 execution_plan 的 request 填入 layout.ground_anchor；需要改共同場地時只在第一份 layout 設定 ground_margin、wall_offset，後續姿態依 reference_geometry 繼承。未確認接地基準時停下檢查，不臆測自動成功。stage 不接受 bottom_ratio 或 expand_bottom，避免重新引入隨角色變動的底部留白。
-
-preparation.json 保存固定地面值、生成像素中的 ground_y／boundary_y、角色來源與放置座標；background.png 是共用背景板，subject.png 是已定位的透明角色，均保存在本機。透明角色的精確合成可作數值幾何驗證；stage 版面仍保留 body_scale／placement 視覺檢查，確認鞋底錨點的語意及人物比例，不能只憑像素變換跳過。若本階段才提取 Alpha，也要檢查人物邊緣。影片首尾幀或多張參考的背景統一由正式 video.keyframe_background 接點完成，使用首圖背景板，不靠尾圖的背景位置。
-
+正常流程使用 execution_plan 的 request 設定 layout.ground_anchor。使用共用站姿首幀時，可在 video.stage_column 指定 left、center 或 right，程式只移動人物圖層和接地陰影，沿用畫布、角色倍率和地面基準。有尾幀時，以實際站位的首幀準備尾幀。影片結果保存實際站位比例，組裝按實際影片寬與成品倍率還原水平偏移。所有影格共用以中央錨點為基準的透明範圍，保留原有動作位移。需限制輸入畫布時可設定 layout.canvas_limit，例如 [1920,1080]。preparation.json 保存畫布、接地及交界座標、角色倍率與放置位置。透明角色合成可作數值幾何驗證；仍需確認錨點語意與角色比例。若本階段才提取 Alpha，也要檢查角色邊緣。多圖影片沿用首圖場地及角色尺度。影片輸出 MP 由影片階段設定。
 以下 preserve 模式僅用於使用者明確要求保留既有背景內容；它不替代預設的固定場地。plain 是明確選擇單色背景的流程。
 
 ### 保留原圖牆面與地面
@@ -84,6 +81,6 @@ python scripts/prepare_character.py --image outputs/character-reference/standing
 
 角色依站立錨點定位於影片畫布中線與基準框底部，不按輪廓重新置中。補邊或改變生成尺度只換算同一座標關係。Python 依輪廓亮度選擇 0.25～0.75 的純灰背景，一般使用中灰，偏暗角色配較亮背景，偏亮角色配較暗背景。
 
-影片超框需要追加空間時，`--expand-horizontal N` 指定左右各追加 N 級 S/4，`--expand-top N` 指定上方追加 N 級 S/4，`--expand-bottom N` 指定下方追加 N 級 S/4。依實際碰邊方向增加留白，不用提示詞或後段重建代替缺失內容。重用版面以 `--preparation preparation.json` 傳入設定，同資料夾的設定也會自動讀取；相同總級數不重複擴充，未指定級數沿用，明確指定 0 才移除該方向追加量。每次輸出使用獨立任務目錄。擴充會按像素預算重新計算生成倍率，沿用新的 restore_scale 縮回同一角色尺度，不用影片像素尺寸推定角色變小。
+plain 或 preserve 的影片超框需要追加空間時，`--expand-horizontal N` 指定左右各追加 N 級 S/4，`--expand-top N` 指定上方追加 N 級 S/4，`--expand-bottom N` 指定下方追加 N 級 S/4。依實際碰邊方向增加留白，不用提示詞或後段重建代替缺失內容。重用版面以 `--preparation preparation.json` 傳入設定，同資料夾的設定也會自動讀取；相同總級數不重複擴充，未指定級數沿用，明確指定 0 才移除該方向追加量。每次輸出使用獨立任務目錄。擴充會按像素預算重新計算生成倍率，沿用新的 restore_scale 縮回同一角色尺度，不用影片像素尺寸推定角色變小。
 
 輸出 `prepared.png`、`preparation.json`，包含實際尺度、錨點換算及 `restore_scale`（S 除以實際生成基準邊長）。各姿態用相同 S 與共用 `standing.json`，分開保存版面及其縮回倍率；確認後，地面動作直接使用 prepared.png 作為來源影片首幀；空中動作依[空中處理](airborne.md)使用保存的完整空中基準。沿用各自的畫布、錨點與縮回倍率，不重新按每個動作的輪廓建立角色尺度。需要追加留白時依既有擴充方式處理。

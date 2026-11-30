@@ -212,6 +212,7 @@ class Plan:
         return ('/inputs/' in role
                 or role.endswith(('/alignment_report.json', '/analysis_metadata.json'))
                 or '/keyframe_background/' in role
+                or role.endswith('/effective_first_frame.png')
                 or '/sampling/pose_' in role
                 or role.startswith(('common/', 'declared/', 'dependency/')))
 

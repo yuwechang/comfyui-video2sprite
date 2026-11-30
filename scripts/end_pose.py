@@ -39,7 +39,11 @@ def prepare_end_pose(plan, task_id, values):
             raise ValueError('A dependent task has started; use a new animation task')
     root=plan.workspace/'work/end-poses'/task_id/attempt
     if root.exists():raise ValueError('Use a new end-pose attempt directory')
-    with Image.open(args['image']) as image:size=list(image.size)
+    first_frame = records.get(video['id'], {}).get('result', {}).get('effective_first_frame', args['image'])
+    if first_frame == args['image'] and args.get('stage_preparation') and args.get('stage_column'):
+        from stage_background import reposition
+        first_frame, _ = reposition(first_frame, args['stage_preparation'], args['stage_column'], root/'stage-input')
+    with Image.open(first_frame) as image:size=list(image.size)
     def rewrite(value,key=None):
         if isinstance(value,dict):
             result={k:rewrite(v,k) for k,v in value.items()}
@@ -69,9 +73,9 @@ def prepare_end_pose(plan, task_id, values):
                         if stage in ids:result['from']=task_id+'.'+ids[stage]
                     return result
                 step['args']=refs(step['args'])
-    text=render(values['prompt']);root.mkdir(parents=True)
+    text=render(values['prompt']);root.mkdir(parents=True, exist_ok=True)
     prompt=root/'prompt.txt';prompt.write_text(text,encoding='utf-8')
-    request=prepare(args['image'],prompt,root/'pose')
+    request=prepare(first_frame,prompt,root/'pose')
     previous={name:records[name] for name in ids if name in records}
     (root/'previous-attempt.json').write_text(json.dumps(previous,ensure_ascii=False,indent=2),encoding='utf-8')
     state=copy.deepcopy(plan.state)

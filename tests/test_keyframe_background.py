@@ -58,13 +58,15 @@ class BackgroundTests(unittest.TestCase):
     def test_video_wrapper_only_changes_images_when_option_is_explicit(self):
         kwargs=dict(profile='video.json',image='first.png',image2='last.png',prompt_file='prompt.txt',
                     job='video-job',width=80,height=100,seconds=3,seed=1)
-        with patch('generate.run',return_value={}) as run,patch('keyframe_background.normalize') as normal:
+        output={'videos':[{'info':{'streams':[{'height':50}]}}]}
+        with patch('generate.run',return_value=output) as run,patch('keyframe_background.normalize') as normal:
             video(**kwargs);normal.assert_not_called()
             self.assertEqual(run.call_args.args[0].image,'first.png')
             normal.return_value={'images':['new-first.png','new-last.png']}
             result=video(**kwargs,keyframe_background={'profile':'alpha.json','job':'masks','output':'normalized'})
             self.assertEqual(run.call_args.args[0].image2,'new-last.png')
             self.assertIn('keyframe_background',result)
+            self.assertEqual(result['restore_scale'],2)
             normal.reset_mock()
             video(**{**kwargs,'image2':None},keyframe_background={'profile':'alpha.json','job':'masks','output':'normalized'})
             normal.assert_not_called()

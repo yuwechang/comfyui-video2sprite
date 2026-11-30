@@ -66,11 +66,9 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
                     depends.append(first+'-reference')
             else:
                 args.update(background_mode=background_mode,subject_box=None,ground_anchor=None)
-                if background_mode=='stage':args.update(ground_margin=40,wall_offset=26,background_profile='.local/background-profile.json')
+                if background_mode=='stage':args.update(background_profile='.local/background-profile.json')
                 else:args['bottom_ratio']=.15
                 if stance!=first:
-                    if background_mode=='stage':
-                        args.pop('ground_margin',None);args.pop('wall_offset',None)
                     depends.append(first+'-layout')
                     args['reference_geometry'] = ref(first+'-layout','layout','metadata_file')
             tasks.append({'id':identifier,'kind':'reference','stance':stance,'depends_on':depends,'effect_type':'none',
@@ -97,11 +95,9 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
                 args=steps[-1]['args']
                 args.pop('standing_reference')
                 args.update(background_mode=background_mode,subject_box=None,ground_anchor=None)
-                if background_mode=='stage':args.update(ground_margin=40,wall_offset=26,background_profile='.local/background-profile.json')
+                if background_mode=='stage':args.update(background_profile='.local/background-profile.json')
                 else:args['bottom_ratio']=.15
                 if stance!=first:
-                    if background_mode=='stage':
-                        args.pop('ground_margin',None);args.pop('wall_offset',None)
                     depends.append(idle_ids[first])
                     args['reference_geometry']=ref(idle_ids[first],'layout','metadata_file')
             input_image = ref(identifier,'layout','prepared')
@@ -121,16 +117,23 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
             'profile':video_profile,'image':input_image,'prompt_file':None,'job':root+'/video-job',
             'width':ref(layout_task,'layout','geometry.width'),
             'height':ref(layout_task,'layout','geometry.height'),
-            'seconds':3,'seed':secrets.randbelow(2**48)}})
+            'seconds':3,'seed':secrets.randbelow(2**48),
+            'restore_scale':ref(layout_task,'layout','restore_scale')}})
         if background_mode=='stage':
-            steps[-1]['args']['keyframe_background']={
+            video_args = steps[-1]['args']
+            if item['entry_reference'] in ('prepared_stance', 'stance_reference'):
+                video_args['stage_preparation'] = ref(layout_task,'layout','metadata_file')
+            else:
+                parent_video = jump_ids[stance] if item['entry_reference']=='airborne' else idle_ids[stance]
+                video_args['stage_anchor'] = ref(parent_video,'video','stage_anchor')
+            video_args['keyframe_background']={
                 'profile':'.local/background-profile.json',
                 'job':root+'/keyframe-alpha-jobs','output':root+'/keyframe-inputs',
                 'contact_shadows':item.get('environment','ground')!='air'}
         steps.append({'id':'source','operation':'source','args':{
             'video':ref(identifier,'video','videos.0.path'),'output':root+'/source-review'}})
         select_args = {'video':ref(identifier,'video','videos.0.path'),'output':root+'/selection',
-                       'scale':ref(layout_task,'layout','restore_scale'),
+                       'scale':ref(identifier,'video','restore_scale'),
                        'source_overview':ref(identifier,'source','video'),
                        'source_checks':ref(identifier,'source','bounds')}
         jump = item['pipeline']=='jump'
@@ -156,6 +159,8 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
             'effects_present':ref(identifier,'selection','review.values.effects_present'),
             'refine_required':False,
             'job':root+'/finish-job','output':out}
+        if background_mode=='stage':
+            finish_args['stage_anchor'] = ref(identifier,'video','stage_anchor')
         if item['entry_reference']=='airborne':
             finish_args['reference_profile'] = ref(jump_ids[stance],'finish','airborne_reference')
         steps.append({'id':'finish','operation':'jump_finish' if jump else 'finish','args':finish_args})

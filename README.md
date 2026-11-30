@@ -82,8 +82,8 @@ ZIP 收錄來源影片、GIF、影格表、完整來源影格、選中與透明�
 
 ### 3. 準備 ComfyUI 工作流與去背模型
 
-- **影片生成**：提供一份已能在你的 ComfyUI 執行、可接收角色圖片和提示詞的工作流，並匯出成 **API 格式的 JSON**。依工作流支援的方式使用首幀、首尾幀或多張參考圖。
-- **影像編輯**：提供一份能接收圖片和編輯提示詞、輸出 PNG 的 API 格式工作流，供需要清除殘留特效時使用。初始站姿預設由 GPT Image 準備。
+- **影片生成**：在 ComfyUI 範本開啟 **FastVideo FastH3 I2V**，依提示下載缺少的模型，再匯出 **API 格式 JSON**。也可提供自訂工作流，依實際支援接入首幀、尾幀或其他參考。
+- **影像編輯**：推薦 ComfyUI 範本的 **Qwen Image 2.1 Turbo Image Edit**，用於清理影格；也可匯出自己的圖片編輯工作流。一般和戰鬥站姿預設由 GPT Image 準備。
 - **BiRefNet 去背**：下載 `birefnet.safetensors`，放到本機的 `ComfyUI/models/background_removal/`。技能會使用內建的去背工作流。若模型沒有出現在背景移除模型清單中，重新啟動 ComfyUI 後再檢查。[模型下載](https://huggingface.co/Comfy-Org/BiRefNet/blob/main/background_removal/birefnet.safetensors) · [ComfyUI 官方去背教學](https://docs.comfy.org/tutorials/utility/remove-background-birefnet)
 
 首次使用時，將工作流 JSON 和要存放素材的工作資料夾交給 Codex。Codex 會檢查環境、確認輸入與輸出節點，並將設定保存在工作資料夾，供同一專案後續沿用。[工作流設定細節](references/setup.md)
@@ -94,7 +94,7 @@ ZIP 收錄來源影片、GIF、影格表、完整來源影格、選中與透明�
 
 > 將上傳的角色參考圖，用 `$comfyui-video2sprite` 做出朝右的地面踢擊。角色基準大小用 256。
 
-角色基準大小可以用 128、256、512 或自訂邊長，用來決定角色在成品中的尺度。影片解析度和影格表的格子尺寸會依實際工作流與動作範圍決定。若開場沒寫基準大小，Codex 會先詢問。
+角色基準大小可以用 128、256、512 或自訂邊長，用來決定角色在成品中的尺度。預設演出畫布按角色原圖高度套用固定比例，最高 3840×2160。來源影片預設約 3 秒，可另外指定輸出 MP 上限，Codex 會把設定傳給工作流。若開場沒寫基準大小，Codex 會先詢問。
 
 Codex 會依動作準備站姿。踢擊使用朝右的斜側戰鬥站姿，走路等一般移動預設使用朝右的正側面站姿。看到站姿圖後，可直接回覆「採用，繼續製作」，或指出要改的地方。確認後會直接生成你要求的動作。首次影片預設約 3 秒，至少要有一次完整可用的演出。
 

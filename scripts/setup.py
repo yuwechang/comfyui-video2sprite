@@ -95,6 +95,10 @@ def bind(workflow, mapping, url, output, kind='video'):
     required = ({'image_1', 'image_2', 'positive_prompt', 'width', 'height', 'length', 'seed'}
                 if kind == 'video' else {'image_1', 'positive_prompt'})
     bindings = config['bindings']
+    if kind == 'video' and 'megapixels' in bindings:
+        required.difference_update(('width', 'height'))
+        if ('width' in bindings or 'height' in bindings):
+            raise ValueError('Map megapixels or width and height')
     second = config.get('image_2_mode')
     if (kind == 'video' and isinstance(second, dict) and second.get('optional') is True
             and isinstance(second.get('omit_inputs'), list)):
@@ -142,6 +146,10 @@ def bind(workflow, mapping, url, output, kind='video'):
                 raise ValueError(f'Invalid fixed option {node_id}.{field}: {value}')
     if kind == 'video':
         rules = config['generation']
+        if 'megapixels' in bindings:
+            ceiling = rules.get('default_megapixels')
+            if type(ceiling) not in (int, float) or not 0.1 <= ceiling < float('inf'):
+                raise ValueError('generation.default_megapixels must be at least 0.1')
         rules.setdefault('max_pixels', 1_000_000)
         if type(rules['max_pixels']) is not int or rules['max_pixels'] <= 0:
             raise ValueError('generation.max_pixels must be a positive integer')

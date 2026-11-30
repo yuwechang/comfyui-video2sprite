@@ -47,7 +47,7 @@ python scripts/execution_plan.py --plan work/execution.json create-video --video
 
 產生的是 JSON 計畫範本，不會生成素材。初始姿勢預設 `pose_provider=gpt_image`，依[初始姿勢圖](pose-generation.md)先保存請求、呼叫圖像工具、匯入實際結果；計畫的 `pose_reference` 接點負責驗證紀錄與品質檢查，再接原有 geometry。使用者指定 ComfyUI 產生姿勢時，create 加 `--pose-provider comfyui`。填入尚未開始階段的資料：姿態參考 `image`、各階段 UTF-8 `prompt_file`、來源長度 `seconds`、成品播放長度、動作類型，以及跳躍的區間與腰部 ROI。`null` 表示待判斷，不能視為預設成功。首次姿態提示詞依 [前段提示詞](prompts.md)，Refine 依 [後段提示詞](spritesheet.md#共用影像編輯與版本提示詞)。各姿態使用相同角色尺度；後段省略 `max_side`，不按每個動作的寬高框重新縮放。
 
-預設 create 使用 background_mode=stage，不加入透明 standing 編輯。GPT Image 產生角色姿態，Python 用固定牆地場地合成；用 request 填入 layout.ground_anchor，底部 ground_margin=40、交界相對接地線 wall_offset=26，後續姿態沿用 reference_geometry。角色尺寸只影響人物及左右／上方演出空間，不改地面距離。stage 的 opaque 輸入需 background_profile 提取 Alpha。底部不使用 bottom_ratio／expand_bottom。video 的 keyframe_background 預先接好：只有實際提供尾幀或額外參考時才執行背景統一，單首幀不重做去背。
+預設 create 使用 background_mode=stage。GPT Image 產生角色姿態；Python 依[固定版型](image-processing.md#固定牆地場地預設)合成，透過 request 填入 layout.ground_anchor，同角色後續姿態沿用 reference_geometry。非透明輸入由 background_profile 提取 Alpha。video 的 keyframe_background 在提供尾幀或額外參考時統一場地。精靈圖尺度使用影片實際輸出高度換算。
 
 要保留初始圖的簡單背景與地面時，create 加 `--background-mode preserve`。程式直接建立 pose → layout，不加入透明 standing 編輯；用 request 填入 layout 的 subject_box、ground_anchor，bottom_ratio 預設 0.15。plain 模式使用透明參考的 standing 流程。extend 沿用計畫的背景模式，不手動刪改階段。多姿態共用尺度的 reference_geometry 由範本建立依賴；座標與 source_coordinate_scale 的用途見[圖片預處理](image-processing.md#保留原圖牆面與地面)。
 

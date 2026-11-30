@@ -172,7 +172,8 @@ def finish_refined(report, records, job, output, max_side=None, alpha_cutoff=8):
             refined.append(image.convert('RGBA'))
     if report.get('assembly_scale'):
         refined=scale_frames(refined,report['assembly_scale'])
-    frames, crop = crop_refined(refined, max_side, alpha_cutoff)
+    stage_anchor = report.get('stage_anchor')
+    frames, crop = crop_refined(refined, max_side, alpha_cutoff, stage_anchor)
     final_paths = []
     for i, frame in enumerate(frames):
         target = Path(job) / 'final-frames' / f'{i:03d}.png'
@@ -196,6 +197,13 @@ def finish_refined(report, records, job, output, max_side=None, alpha_cutoff=8):
     report['anchor_px'] = [((point[a] * report.get('frame_scale', 1) - first_crop['crop_box'][a])
                             * first_crop['scale'] - crop['crop_box'][a]) * crop['scale']
                            for a in (0, 1)]
+    if stage_anchor is not None:
+        report['stage_horizontal_shift_px'] = round(crop['source_size'][0] / 2) - crop['horizontal_anchor']
+        if not alignment:
+            report['anchor_type'] = 'stage_ground'
+            report['anchor_px'][0] = frames[0].width / 2
+            report['anchor_px'][1] += (report['original_frame_size'][1] * 7 / 8
+                                       * report.get('frame_scale', 1) * first_crop['scale'] * crop['scale'])
     report['delivery_scale'] = report.get('frame_scale', 1) * first_crop['scale'] * crop['scale']
     save(Path(job) / 'selection.json', report)
     return finish(target, report, output)
@@ -215,7 +223,7 @@ def clean_alpha(frame, cutoff):
     return result
 
 
-def crop_refined(frames, max_side=None, alpha_cutoff=8):
+def crop_refined(frames, max_side=None, alpha_cutoff=8, stage_anchor=None):
     validate_alpha_cutoff(alpha_cutoff)
     if not frames or any(frame.size != frames[0].size for frame in frames):
         raise ValueError('Refined frames must have matching dimensions')
@@ -226,6 +234,14 @@ def crop_refined(frames, max_side=None, alpha_cutoff=8):
     if any(box is None for box in boxes):
         raise ValueError('Refined frame is empty')
     rect = common_crop(boxes, frames[0].width)
+    anchor = None
+    if stage_anchor is not None:
+        if not 0 <= stage_anchor <= 1:
+            raise ValueError('Stage anchor must be inside the source width')
+        anchor = round(frames[0].width * stage_anchor)
+        radius = max(max(anchor - box[0], box[2] - anchor) for box in boxes)
+        # Crop around the saved pivot on a transparent virtual canvas.
+        rect[0], rect[2] = anchor - radius, anchor + radius
     cropped = [frame.crop(rect) for frame in frames]
     width, height = cropped[0].size
     factor = min(1, max_side / width, (max_side-1) / height) if max_side is not None else 1
@@ -243,7 +259,7 @@ def crop_refined(frames, max_side=None, alpha_cutoff=8):
         result.append(cell)
     return result, {'source_size': list(frames[0].size), 'alpha_boxes': [list(b) for b in boxes],
                     'crop_box': rect, 'scale': factor, 'bottom_padding': 1,
-                    'alpha_cutoff': alpha_cutoff}
+                    'alpha_cutoff': alpha_cutoff, 'horizontal_anchor': anchor}
 
 
 

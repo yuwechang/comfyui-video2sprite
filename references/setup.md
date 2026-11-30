@@ -30,7 +30,7 @@ execution 的 cleanup／jump_finish 使用 background_profile，建立計畫時�
 
 缺少 FFmpeg 或 ffprobe 時，說明本 Skill 依賴這兩個外部程式且不隨附，詢問是否協助安裝；同意後依使用者平台處理並重新檢查。Python 套件使用任務的 Python 環境，必要時建立本機虛擬環境，以該 Python 安裝套件並執行後續腳本。設定與輸出留在使用者工作資料夾，腳本與套件清單使用 Skill 安裝目錄的完整路徑。
 
-依使用入口設定所需的 API 工作流：從角色圖片開始時對接影片生成與圖片處理；從影片開始時對接圖片處理。各自執行檢視，分別保存結果：
+從角色圖片開始時對接影片生成與圖片處理；從影片開始時對接圖片處理。ComfyUI 範本推薦 FastVideo FastH3 I2V 與 Qwen Image 2.1 Turbo Image Edit。使用者可選其他工作流。從 ComfyUI 開啟範本，依提示補齊模型並匯出 API 格式 JSON。Codex 檢視、綁定並試跑，各自保存結果。
 
 ```text
 python scripts/setup.py --url http://127.0.0.1:8188 inspect workflow.json --output .local/inspection.json
@@ -44,7 +44,7 @@ python scripts/setup.py --url http://127.0.0.1:8188 inspect workflow.json --outp
 
 確認影片長度欄位使用秒或影格數、FPS 的來源、尺寸對齊值、影格數公式與合法範圍。工作流未表達的限制需另行確認。
 
-確認後將對應寫入本機 JSON：`bindings` 內的 `image_1`、`positive_prompt`、`width`、`height`、`length`、`seed` 各為 `[{"node": "節點 ID", "input": "欄位名稱"}]`，有第二張輸入時另加 `image_2`，支援同一參數更新多處。若欄位是連線，追蹤至上游實際值欄位。另記錄 `output_node`、`image_2_mode`（第二張圖的用途及省略方式）與 `generation`。單圖工作流明確設定 `"image_2_mode": {"optional": true, "omit_inputs": []}`，不需 `image_2` binding；雙圖工作流允許省略第二張時，`omit_inputs` 列出工作副本需移除的節點輸入，例如 `[{"node": "12", "input": "last_frame"}]`。
+推薦 FastVideo 範本維持只接首幀及原有稀疏注意力設定。把 ImageScaleToTotalPixels 的 megapixels 綁定為 megapixels，保留取得尺寸到影片寬高的連線，並省略 width、height 的綁定。把 duration 的上游秒數綁定為 length，設定 generation.length_unit=seconds。由使用者選擇輸出 MP 上限，存入 generation.default_megapixels。依工作流確認 24 fps、最小 22 幀、17 幀步進及偏移 5；技能首次生成預設約 3 秒。確認後將對應寫入本機 JSON：`bindings` 內的 `image_1`、`positive_prompt`、`width`、`height`、`length`、`seed` 各為 `[{"node": "節點 ID", "input": "欄位名稱"}]`，有第二張輸入時另加 `image_2`，支援同一參數更新多處。若欄位是連線，追蹤至上游實際值欄位。另記錄 `output_node`、`image_2_mode`（第二張圖的用途及省略方式）與 `generation`。單圖工作流明確設定 `"image_2_mode": {"optional": true, "omit_inputs": []}`，不需 `image_2` binding；雙圖工作流允許省略第二張時，`omit_inputs` 列出工作副本需移除的節點輸入，例如 `[{"node": "12", "input": "last_frame"}]`。
 
 若上游是運算節點，無法直接對應獨立數值，可在目標加入 `"mode": "replace_link"`，明確標記執行時在工作副本中將該輸入連線換成實際值。原始工作流保持不變。
 

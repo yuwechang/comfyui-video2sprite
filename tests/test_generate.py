@@ -47,7 +47,7 @@ class GenerateTests(unittest.TestCase):
                      'output_node':'1', 'videos':[{'path':str(root/'missing.mp4')}]}
             (root/'job.json').write_text(json.dumps(state))
             with patch.object(generate, 'wait_for_result', return_value={}) as wait, \
-                 patch.object(generate, 'download', return_value=[{'path':'recovered.mp4'}]) as download, \
+                 patch.object(generate, 'download', return_value=[{'path':'recovered.mp4','info':{'streams':[{'width':32,'height':32}]}}]) as download, \
                  patch.object(generate, 'request') as submit:
                 result = generate.run(args)
             self.assertEqual(result['videos'][0]['path'], 'recovered.mp4')

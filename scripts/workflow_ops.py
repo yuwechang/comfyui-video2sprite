@@ -51,7 +51,7 @@ def geometry(image, job, output, stage='layout', side=None, standing_reference=N
              video_profile='.local/profile.json', image_profile='.local/image-profile.json',
              preparation=None, expand_horizontal=None, expand_top=None, expand_bottom=None,
              bottom_ratio=None,background_mode=None,subject_box=None,ground_anchor=None,
-             reference_geometry=None,source_coordinate_scale=None,ground_margin=None,wall_offset=None,background_profile=None):
+             reference_geometry=None,source_coordinate_scale=None,canvas_limit=None,stage_column=None,background_profile=None):
     values = locals().copy()
     import prepare_character as p
     args = argparse.Namespace(**values, multiple_x=32, multiple_y=32)
@@ -63,17 +63,34 @@ def geometry(image, job, output, stage='layout', side=None, standing_reference=N
 
 
 def video(profile, image, prompt_file, job, width, height, seconds, seed, image2=None, timeout=3600,extra_images=None,
-          keyframe_background=None):
+          keyframe_background=None, megapixels=None, restore_scale=1,
+          stage_preparation=None, stage_column=None, stage_anchor=None):
     values = locals().copy()
-    values.pop('keyframe_background');normalization=None
+    for name in ('keyframe_background', 'restore_scale', 'stage_preparation', 'stage_column', 'stage_anchor'):
+        values.pop(name)
+    normalization = None
+    if stage_preparation:
+        stage = read(stage_preparation)
+        if stage_column is not None and stage_column != stage['stage_column']:
+            from stage_background import reposition
+            values['image'], stage_anchor = reposition(image, stage_preparation, stage_column, Path(job)/'stage-input'/stage_column)
+        else:
+            stage_anchor = (0.5 if stage['stage_column'] == 'center' else
+                            stage['geometry']['anchor_x'] / stage['geometry']['width'])
+    elif stage_column is not None:
+        raise ValueError('Stage column requires a prepared stance input')
     if keyframe_background and (image2 or extra_images):
         from keyframe_background import normalize
-        normalization=normalize([image]+([image2] if image2 else [])+(extra_images or []),**keyframe_background)
+        normalization=normalize([values['image']]+([image2] if image2 else [])+(extra_images or []),**keyframe_background)
         paths=normalization['images'];values['image']=paths[0]
         if image2:values['image2']=paths[1]
         if extra_images:values['extra_images']=paths[2:]
     from generate import run
     result=run(argparse.Namespace(**values))
+    actual_height = result['videos'][0]['info']['streams'][0]['height']
+    result['restore_scale'] = restore_scale * height / actual_height
+    result['stage_anchor'] = stage_anchor
+    if values['image'] != image:result['effective_first_frame'] = str(Path(values['image']).resolve())
     if normalization:result['keyframe_background']=normalization
     return result
 
@@ -244,7 +261,7 @@ def jump_selection(video, output, rise_start, apex, fall_end, roi, rise_seconds,
 
 
 def jump_finish(selection_file, image_profile, prompt_file, job, output, effects_present,
-                remove_effects_prompt_file=None, max_side=None, alpha_cutoff=8,background_profile=None,refine_required=True):
+                remove_effects_prompt_file=None, max_side=None, alpha_cutoff=8,background_profile=None,refine_required=True,stage_anchor=None):
     from PIL import Image
     from airborne import create_reference
     from airborne_pipeline import selected_finish,split_jump
@@ -268,7 +285,7 @@ def jump_finish(selection_file, image_profile, prompt_file, job, output, effects
         result = finish(joint_selection, image_profile, None, job, joint_output,
                         effects_present, max_side=max_side, alpha_cutoff=alpha_cutoff,
                         reference_profile=profile, background_profile=background_profile,
-                        refine_required=False)
+                        refine_required=False, stage_anchor=stage_anchor)
     else:
         result = selected_finish(data['video'],data['sample_indices'],reference.convert('RGB'),data['roi'],
             job,joint_output,image_profile,prompt_file,data['rise_seconds']+data['fall_seconds'],
@@ -292,7 +309,7 @@ def clean(report, output):
 
 def finish(selection_file, image_profile, prompt_file, job, output, effects_present,
            remove_effects_prompt_file=None, max_side=None, alpha_cutoff=8, reference_profile=None,
-           overrides=None,background_profile=None,refine_required=True):
+           overrides=None,background_profile=None,refine_required=True,stage_anchor=None):
     from PIL import Image
     from finish_animation import finish_prepared_variants
     from spritesheet import prepare_frames
@@ -346,6 +363,7 @@ def finish(selection_file, image_profile, prompt_file, job, output, effects_pres
             image_edit_performed=interval['image_edit_performed'],background_profile=interval['background_profile'],
             interval_file=data['interval_file'])
         if interval.get('assembly_scale'):report['assembly_scale']=interval['assembly_scale']
+        if stage_anchor is not None:report['stage_anchor']=stage_anchor
         if interval.get('refinement_prompt'):report['refinement_prompt']=interval['refinement_prompt']
         if data.get('camera_alignment'):report['camera_alignment']=data['camera_alignment']
         if alignment:report.update(vertical_alignment=alignment,environment='air')

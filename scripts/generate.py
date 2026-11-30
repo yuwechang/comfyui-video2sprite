@@ -210,6 +210,7 @@ def run(args):
     contract = None
     extra_images=getattr(args,'extra_images',None) or []
     if extra_images and not args.image2:raise ValueError('Additional references require image and image2 in order')
+    megapixels = getattr(args, 'megapixels', None)
     if args.image or args.prompt_file:
         if not args.image or not args.prompt_file:
             raise ValueError('Provide both --image and --prompt-file to verify job inputs')
@@ -217,6 +218,7 @@ def run(args):
                         image2=file_digest(args.image2) if args.image2 else None,
                         prompt=file_digest(args.prompt_file), width=args.width, height=args.height,
                         seconds=args.seconds, seed=args.seed)
+        if megapixels is not None:contract['megapixels'] = megapixels
         if extra_images:contract['extra_images']=[file_digest(path) for path in extra_images]
     if state_path.exists():
         state = json.loads(state_path.read_text(encoding='utf-8'))
@@ -251,14 +253,30 @@ def run(args):
         if not args.image or not args.prompt_file:
             raise ValueError('A new job requires --image and --prompt-file')
         frames = align_frames(args.seconds, rules)
-        values = {'positive_prompt': Path(args.prompt_file).read_text(encoding='utf-8'),
-                  'width': math.ceil(args.width / rules['width_multiple']) * rules['width_multiple'],
-                  'height': math.ceil(args.height / rules['height_multiple']) * rules['height_multiple'],
-                  'length': frames if rules['length_unit'] == 'frames' else frames / rules['fps'],
-                  'seed': args.seed}
-        for dimension in ('width', 'height'):
-            if not rules.get(dimension + '_min', 1) <= values[dimension] <= rules.get(dimension + '_max', float('inf')):
-                raise ValueError(f'{dimension} outside profile limits')
+        values = {
+            'positive_prompt': Path(args.prompt_file).read_text(encoding='utf-8'),
+            'length': frames if rules['length_unit'] == 'frames' else frames / rules['fps'],
+            'seed': args.seed,
+        }
+        if 'megapixels' in profile['bindings']:
+            from PIL import Image
+            with Image.open(args.image) as image:
+                source_mp = image.width * image.height / 1_000_000
+            ceiling = megapixels if megapixels is not None else rules['default_megapixels']
+            if not math.isfinite(ceiling) or ceiling < 0.1:
+                raise ValueError('Video megapixels must be at least 0.1')
+            values['megapixels'] = max(0.1, math.floor(min(source_mp, ceiling) * 10 + 0.5) / 10)
+        else:
+            if megapixels is not None:
+                raise ValueError('This workflow does not have a megapixels binding')
+            budget = rules.get('max_pixels', 1_000_000)
+            ratio = min(1, math.sqrt(budget / (args.width * args.height)))
+            for dimension in ('width', 'height'):
+                multiple = rules[dimension + '_multiple']
+                value = math.ceil(getattr(args, dimension) * ratio / multiple) * multiple
+                if not rules.get(dimension + '_min', 1) <= value <= rules.get(dimension + '_max', float('inf')):
+                    raise ValueError(f'{dimension} outside profile limits')
+                values[dimension] = value
         if 'fps' in profile['bindings']:
             values['fps'] = rules['fps']
         values['image_1'] = upload(base, args.image)
@@ -280,8 +298,8 @@ def run(args):
         except (websocket.WebSocketException, OSError):
             ws = None
         state = {'url': base, 'client_id': client_id, 'status': 'submitting',
-                 'output_node': str(profile['output_node']), 'input_contract': contract, 'width': values['width'],
-                 'height': values['height'], 'frames': frames, 'fps': rules['fps'], 'seed': args.seed}
+                 'output_node': str(profile['output_node']), 'input_contract': contract, 'megapixels': values.get('megapixels'),
+                 'frames': frames, 'fps': rules['fps'], 'seed': args.seed}
         save(state_path, state)
         # Never automatically repeat POST /prompt: a lost response may still mean acceptance.
         result = request(base, '/prompt', {'prompt': graph, 'client_id': client_id})
@@ -293,7 +311,9 @@ def run(args):
         result = wait_for_result(base, state['prompt_id'], ws, args.timeout, state_path, state)
         save(folder / 'history.json', result)
         videos = download(base, result, state['output_node'], folder)
-        state.update({'status': 'complete', 'videos': videos})
+        stream = videos[0]['info']['streams'][0]
+        state.update({'status': 'complete', 'videos': videos,
+                      'width': stream['width'], 'height': stream['height']})
         save(state_path, state)
         return state
     finally:
@@ -311,7 +331,8 @@ def main():
     parser.add_argument('--prompt-file')
     parser.add_argument('--width', type=int, default=768)
     parser.add_argument('--height', type=int, default=768)
-    parser.add_argument('--seconds', type=float, default=2.4)
+    parser.add_argument('--megapixels', type=float)
+    parser.add_argument('--seconds', type=float, default=3)
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--timeout', type=float, default=3600)
     args = parser.parse_args()

@@ -2,7 +2,7 @@
 
 正常執行使用 [執行計畫與資料流](execution.md)，本頁定義該階段的規則與底層介面，不另寫工作區腳本串接。
 
-依[角色與動畫計畫](character-plan.md)取得本任務姿態、環境與 `entry_reference`。製作 Idle 時用已確認的姿態演出版面；地面動作使用對應 Idle 的來源基準，空中動作則使用已保存的完整空中基準圖。生成寬高與對應畫布一致，保留角色比例、位置與留白。第二張圖片的用途及省略方式由本機工作流設定決定。預設 stage 首圖由 Python 建立固定牆地與接地線；有首尾幀或額外參考時，計畫已接好 keyframe_background，沿用首圖背景板，不接受尾圖另畫的牆地位置。 hold_end_pose 的來源始終無法達到結束姿勢時，依[建立尾幀](pose-generation.md#無法達到結束姿勢時建立尾幀)使用 prepare-end-pose，審查通過後接入新的影片嘗試；不把尾幀列為每次必做。
+依[角色與動畫計畫](character-plan.md)取得本任務姿態、環境與 `entry_reference`。製作 Idle 時用已確認的姿態演出版面；地面動作使用對應 Idle 的來源基準，空中動作則使用已保存的完整空中基準圖。輸入幀以準備好的尺寸傳入。影片生成尺寸由工作流設定，維持相同構圖。第二張圖片的用途及省略方式由本機工作流設定決定。預設 stage 首圖由 Python 建立固定牆地與接地線；有首尾幀或額外參考時，計畫已接好 keyframe_background，沿用首圖背景板，不接受尾圖另畫的牆地位置。 hold_end_pose 的來源始終無法達到結束姿勢時，依[建立尾幀](pose-generation.md#無法達到結束姿勢時建立尾幀)使用 prepare-end-pose，審查通過後接入新的影片嘗試；不把尾幀列為每次必做。
 
 多張參考的牆面、地板紋理不一致時，可在尚未執行的 video 階段用 request 設定 `keyframe_background={"profile":"已驗證的BiRefNet Alpha設定檔","job":"獨立遮罩工作目錄","output":"獨立背景統一目錄"}`。只適用需要統一背景的演出參考，不套到不同場景或需保留背景內容的輸入。Python 逐張取得非生成式 Alpha，將整張畫布對齊首圖尺寸（長寬比差異超過1%會拒絕，不逐姿勢縮放人物），從首圖乾淨側邊估計牆面、地板色及交界，共用同一張無紋理背景板。地面輸入預設依腳部輪廓加柔和接觸陰影；空中輸入須設 contact_shadows=false。人物及裝備只做Alpha合成，不重繪。來源、遮罩、背景板、實際送出的圖片與報告均由正式任務登錄、驗證；只有實際影片輸入圖依交付清單納入素材包；後續輸入變更需使用新目錄。
 
@@ -24,7 +24,7 @@
 python scripts/generate.py --profile .local/profile.json --job work/action/job --image character.png --prompt-file work/action/prompt.txt --width 768 --height 768 --seconds 2.4 --seed 42
 ```
 
-寬、高與秒數依本次動作需要指定。這裡的秒數為來源影片長度；程式依設定向上對齊至合法影格數。需要第二張圖片時加 `--image2`。
+直接綁定寬高的工作流依對應畫布指定寬、高。使用 FastVideo 的 megapixels 連線時，可在 video 階段指定 megapixels 上限。工具取首幀畫布 MP 和上限的較小值，四捨五入至一位小數，最低 0.1 MP；工作流依比例對齊實際尺寸。精靈圖倍率用實際影片高度換算。這裡的秒數為來源影片長度；程式依設定向上對齊至合法影格數。需要第二張圖片時加 `--image2`。
 
 程式在工作副本中套用輸入，僅保留指定輸出及其依賴，提交一次，透過 WebSocket 等待完成，必要時本機補查 history，下載影片並以 ffprobe 確認可讀取。完整資料寫入工作目錄，標準輸出回傳完成摘要。
 

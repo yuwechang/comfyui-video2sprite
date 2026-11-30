@@ -12,9 +12,11 @@ def requirements(plan, task_id, inventory, files):
         record=plan.state['tasks'].get(task_id,{}).get('steps',{}).get(step['id'],{})
         if step['operation']!='video' or record.get('status')!='completed':continue
         args=plan.resolve(step['args'])
-        normalized=record.get('result',{}).get('keyframe_background')
+        result = record.get('result', {})
+        normalized = result.get('keyframe_background')
+        first_frame = result.get('effective_first_frame', args.get('image'))
         images=(normalized['images'] if normalized else
-                [args[k] for k in ('image','image2') if args.get(k)]+(args.get('extra_images') or []))
+                [path for path in (first_frame, args.get('image2')) if path]+(args.get('extra_images') or []))
         for i,value in enumerate(images):
             path=str(Path(value).resolve());role=step['id']+'/image_'+str(i+1)
             if path not in indexed or path not in archived:raise ValueError('Missing registered material role: '+role)

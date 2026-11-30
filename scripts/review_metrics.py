@@ -21,12 +21,14 @@ def geometry_check(arguments, result):
         scaled=original.resize(size,Image.Resampling.LANCZOS)
         subject=Image.new('RGBA',(geometry['width'],geometry['height']))
         subject.alpha_composite(scaled,tuple(placement['offset']))
-        background,boundary=plate(subject.size,stage['ground_y'],max(1,round(stage['wall_offset']*geometry['generation_scale'])))
+        background,boundary=plate(subject.size,stage['ground_y'],round(geometry['height'] / 16))
         expected=Image.composite(Image.new('RGB',subject.size),background,contact_shadow(subject.getchannel('A'))).convert('RGBA')
         expected.alpha_composite(subject)
         with Image.open(result['prepared']) as im:actual=im.convert('RGBA')
         same=(actual.size==expected.size and actual.tobytes()==expected.tobytes()
               and boundary==stage['boundary_y']
+              and geometry['margins']['top']==round(geometry['height']/4)
+              and geometry['margins']['bottom']==round(geometry['height']/8)
               and stage['ground_y']==geometry['height']-geometry['margins']['bottom']
               and abs(placement['anchor'][1]-stage['ground_y'])<=.500001)
         return {'passed':same,'reason':'Exact fixed-stage placement and background transform' if same else 'Stage transform mismatch',
