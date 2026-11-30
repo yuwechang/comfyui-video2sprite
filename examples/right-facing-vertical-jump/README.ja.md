@@ -28,7 +28,7 @@
 
 上の開始画像とジャンプの指示を使い、ローカルの ComfyUI で動作全体を生成します。
 
-[元動画を再生](source.mp4)
+https://github.com/user-attachments/assets/7b7ae9c7-004d-4558-aca0-a276abee25d7
 
 ## 5. マスク解析と完全な動作区間
 
