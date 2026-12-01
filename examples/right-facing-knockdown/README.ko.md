@@ -26,9 +26,9 @@ Python으로 3200×2160 시작 이미지를 합성합니다. 오른쪽에 배치
 
 ## 4. ComfyUI 원본 영상
 
-FastVideo FastH3 I2V의 모델 어텐션 백엔드를 유지하고 블록 희소 어텐션은 우회합니다. 2 MP, 약 3초 설정에서 1760×1184, 24 fps, 73프레임을 생성했습니다. 회색 무대는 스튜디오로 바뀌었지만 착지 시 머리카락은 가려지지 않습니다. 이미지를 클릭해 MP4를 엽니다.
+FastVideo FastH3 I2V의 모델 어텐션 백엔드를 유지하고 블록 희소 어텐션은 우회합니다. 2 MP, 약 3초 설정에서 1760×1184, 24 fps, 73프레임을 생성했습니다. 회색 무대는 스튜디오로 바뀌었지만 착지 시 머리카락은 가려지지 않습니다.
 
-[![MP4](source-poster.png)](source-compatible.mp4)
+https://github.com/user-attachments/assets/351d5023-cf4c-44ec-bc35-4c23e4b1dbc3
 
 ## 5. 마스크 분석과 전체 동작 구간
 

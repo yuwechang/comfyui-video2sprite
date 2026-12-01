@@ -26,9 +26,9 @@ Python 将透明站姿合成到 3200×2160 的画布。原地行走使用中线�
 
 ## 4. ComfyUI 来源视频
 
-FastVideo FastH3 I2V 使用单张首帧，设置 2 MP、约 3 秒。实际输出 1760×1184、24 fps，共 73 帧。点击图片打开 MP4。
+FastVideo FastH3 I2V 使用单张首帧，设置 2 MP、约 3 秒。实际输出 1760×1184、24 fps，共 73 帧。
 
-[![MP4](source-poster.png)](source-compatible.mp4)
+https://github.com/user-attachments/assets/3aa7e464-a5c4-4dfc-8070-0913ac62f6c8
 
 ## 5. 遮罩分析与完整动作选段
 

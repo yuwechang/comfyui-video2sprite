@@ -26,9 +26,9 @@ Python で透過立ち姿を 3200×2160 の舞台に合成します。その場�
 
 ## 4. ComfyUI の元動画
 
-FastVideo FastH3 I2V に開始画像を1枚渡し、2 MP、約3秒を指定します。出力は1760×1184、24 fps、73コマです。画像をクリックすると MP4 が開きます。
+FastVideo FastH3 I2V に開始画像を1枚渡し、2 MP、約3秒を指定します。出力は1760×1184、24 fps、73コマです。
 
-[![MP4](source-poster.png)](source-compatible.mp4)
+https://github.com/user-attachments/assets/3aa7e464-a5c4-4dfc-8070-0913ac62f6c8
 
 ## 5. マスク解析と完全な動作区間
 

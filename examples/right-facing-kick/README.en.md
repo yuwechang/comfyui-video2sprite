@@ -26,9 +26,9 @@ Python composites the transparent stance onto a 3200×2160 stage. The left ancho
 
 ## 4. Source video from ComfyUI
 
-FastVideo FastH3 I2V uses one starting image with a 2 MP target and about three seconds of video. Actual output is 1760×1184, 24 fps, and 73 frames. Select the poster to open the MP4.
+FastVideo FastH3 I2V uses one starting image with a 2 MP target and about three seconds of video. Actual output is 1760×1184, 24 fps, and 73 frames.
 
-[![MP4](source-poster.png)](source-compatible.mp4)
+https://github.com/user-attachments/assets/30c65c20-3b10-4d53-adc1-8b2cb2391ec2
 
 ## 5. Mask analysis and complete motion interval
 

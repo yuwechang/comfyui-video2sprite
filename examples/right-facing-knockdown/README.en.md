@@ -26,9 +26,9 @@ Python composites the transparent stance into a 3200×2160 first frame. The righ
 
 ## 4. Source video from ComfyUI
 
-FastVideo FastH3 I2V keeps the model attention backend and bypasses block sparse attention. The 2 MP, three-second target produces 73 frames at 1760×1184 and 24 fps. The gray stage changes into a studio, and landing dust does not obscure the ponytail. Select the poster to open the MP4.
+FastVideo FastH3 I2V keeps the model attention backend and bypasses block sparse attention. The 2 MP, three-second target produces 73 frames at 1760×1184 and 24 fps. The gray stage changes into a studio, and landing dust does not obscure the ponytail.
 
-[![MP4](source-poster.png)](source-compatible.mp4)
+https://github.com/user-attachments/assets/351d5023-cf4c-44ec-bc35-4c23e4b1dbc3
 
 ## 5. Mask analysis and complete motion interval
 

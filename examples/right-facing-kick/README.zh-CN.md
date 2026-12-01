@@ -26,9 +26,9 @@ Python 将透明站姿合成为 3200×2160 的首帧。使用左站位，右侧�
 
 ## 4. ComfyUI 来源视频
 
-FastVideo FastH3 I2V 使用单张首帧，目标 2 MP、约 3 秒。实际输出 1760×1184、24 fps，共 73 帧。点击图片打开 MP4。
+FastVideo FastH3 I2V 使用单张首帧，目标 2 MP、约 3 秒。实际输出 1760×1184、24 fps，共 73 帧。
 
-[![MP4](source-poster.png)](source-compatible.mp4)
+https://github.com/user-attachments/assets/30c65c20-3b10-4d53-adc1-8b2cb2391ec2
 
 ## 5. 遮罩分析与完整动作选段
 

@@ -26,9 +26,9 @@ Python으로 투명 자세를 3200×2160 무대에 합성합니다. 왼쪽에서
 
 ## 4. ComfyUI 원본 영상
 
-FastVideo FastH3 I2V에 시작 이미지 한 장을 제공하여 2 MP, 약 3초로 생성합니다. 실제 출력은 1760×1184, 24 fps, 73프레임입니다. 이미지를 클릭해 MP4를 엽니다.
+FastVideo FastH3 I2V에 시작 이미지 한 장을 제공하여 2 MP, 약 3초로 생성합니다. 실제 출력은 1760×1184, 24 fps, 73프레임입니다.
 
-[![MP4](source-poster.png)](source-compatible.mp4)
+https://github.com/user-attachments/assets/30c65c20-3b10-4d53-adc1-8b2cb2391ec2
 
 ## 5. 마스크 분석과 전체 동작 구간
 

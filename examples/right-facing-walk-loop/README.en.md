@@ -26,9 +26,9 @@ Python places the transparent pose on a 3200×2160 stage. Walking in place uses 
 
 ## 4. Source video from ComfyUI
 
-FastVideo FastH3 I2V uses one starting frame at a target of 2 MP and about three seconds. The actual video is 1760×1184 at 24 fps, with 73 frames. Select the image to open the MP4.
+FastVideo FastH3 I2V uses one starting frame at a target of 2 MP and about three seconds. The actual video is 1760×1184 at 24 fps, with 73 frames.
 
-[![MP4](source-poster.png)](source-compatible.mp4)
+https://github.com/user-attachments/assets/3aa7e464-a5c4-4dfc-8070-0913ac62f6c8
 
 ## 5. Mask analysis and complete motion interval
 

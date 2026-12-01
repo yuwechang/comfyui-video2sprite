@@ -26,9 +26,9 @@ Python 將透明站姿合成至 3200×2160 的首幀。右側站位在左方留�
 
 ## 4. ComfyUI 來源影片
 
-FastVideo FastH3 I2V 保留模型注意力後端，bypass 區塊稀疏注意力。指定 2 MP、約 3 秒，實際輸出 1760×1184、24 fps、73 幀。生成時灰牆變成攝影棚，落地沒有煙霧遮住馬尾。點圖開啟 MP4。
+FastVideo FastH3 I2V 保留模型注意力後端，bypass 區塊稀疏注意力。指定 2 MP、約 3 秒，實際輸出 1760×1184、24 fps、73 幀。生成時灰牆變成攝影棚，落地沒有煙霧遮住馬尾。
 
-[![MP4](source-poster.png)](source-compatible.mp4)
+https://github.com/user-attachments/assets/351d5023-cf4c-44ec-bc35-4c23e4b1dbc3
 
 ## 5. 遮罩分析與完整動作選段
 
