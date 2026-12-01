@@ -106,7 +106,14 @@ def finish_prepared(report, image_profile, prompt_file, job, output, max_side=No
     return finish_refined(report, records, job, output, max_side, alpha_cutoff)
 
 
-def refine_frames(report, image_profile, prompt_file, job, background_profile=None, refine_required=True):
+def erode_alpha(frame):
+    from PIL import ImageFilter
+    frame.putalpha(frame.getchannel('A').filter(ImageFilter.MinFilter(3)))
+    return frame
+
+
+def refine_frames(report, image_profile, prompt_file, job, background_profile=None,
+                  refine_required=True, alpha_erosion=False):
     """Process a complete image sequence without selecting frames or assigning playback time."""
     if type(refine_required) is not bool or (not refine_required and not background_profile):
         raise ValueError('Skipping Refine requires a reviewed boolean and background_profile')
@@ -134,7 +141,7 @@ def refine_frames(report, image_profile, prompt_file, job, background_profile=No
             canvas.paste(source.convert('RGB'), (0, 0))
             image_input = frame_job / 'input.png'
             canvas.save(image_input)
-        processed = (process(image_profile, image_input, prompt, frame_job / 'image-job')
+        processed = (process(image_profile, image_input, prompt, frame_job / 'image-job', track_timing=True)
                      if refine_required else {'file':str(image_input)})
         refinement_file=processed['file']
         if background_profile:
@@ -146,6 +153,8 @@ def refine_frames(report, image_profile, prompt_file, job, background_profile=No
             if 'A' not in source.getbands():
                 raise ValueError(f'Frame {i}: image output has no alpha channel')
             frame = source.convert('RGBA').crop((0, 0, *size))
+        if alpha_erosion:
+            erode_alpha(frame)
         low, high = frame.getchannel('A').getextrema()
         if low != 0 or high < 128:
             raise ValueError(f'Frame {i}: image output lacks transparent background or visible content')

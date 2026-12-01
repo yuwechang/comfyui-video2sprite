@@ -18,7 +18,7 @@ def cleaned_sampling_steps(identifier, root, select_args, image_profile):
     return [dict(id='segment',operation='segment',args=segment_args),
         dict(id='cleanup',operation='interval_cleanup',args=dict(
             segment_file=ref(identifier,'segment','segment_file'),image_profile=image_profile,
-            background_profile='.local/background-profile.json',prompt_file=None,
+            background_profile=None,prompt_file=None,
             effects_present=ref(identifier,'segment','review.values.effects_present'),
             refine_required=ref(identifier,'segment','review.values.refine_required'),
             job=root+'/cleanup-job',output=root+'/cleanup')),
@@ -148,8 +148,8 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
         else:
             jump_steps = cleaned_sampling_steps(identifier, root, select_args, image_profile)
             jump_steps[0]['operation'] = 'jump_segment'
-            jump_steps[0]['args'].update(rise_start=None, apex=None, fall_end=None)
-            for field, key in [('rise_start','start'), ('apex','apex'), ('fall_end','end')]:
+            jump_steps[0]['args'].update(rise_start=None, apex=None, fall_end=None, fall_start=None)
+            for field, key in [('rise_start','start'), ('apex','apex'), ('fall_start','fall_start'), ('fall_end','end')]:
                 jump_steps[2]['args'][field] = ref(identifier, 'segment', key)
             jump_steps[2]['operation'] = 'jump_selection'
             steps.extend(jump_steps)

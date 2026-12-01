@@ -19,15 +19,15 @@ description: 使用本機 ComfyUI 將角色參考圖製作成各姿態的 Idle �
 
 建立計畫預設使用 stage：角色與背景分開，Python 依演出畫布高度比例定位頭頂安全線、鞋底接地與牆地交界；只有使用者明確要求才選 plain／preserve。建立後用 documents --show 按章節讀取未讀指引。Python 在單次執行內負責工作流等待、輪詢及斷線處理，Codex 只接收該執行的結果，不額外查詢服務。視覺檢查預設直接讀既有圖檔，不把額外審查圖、轉檔或瀏覽器操作列為每個動作的固定步驟；只有具體疑點無法由既有資料釐清時，才依執行指引增加最少必要的輔助檢查；ZIP 交付使用 run 回傳的完整性摘要，介面及欄位集中定義於上述執行指引。
 
-正常參數與提示詞使用 request、初始圖使用 prepare-pose、鏡頭補償使用 enable-camera；不手改計畫階段結構。版面座標先取 region_proposals 候選再確認，跨姿態 preserve 共用 reference_geometry。檢查直接使用原檔及數值結果，ZIP 依資料流驗證必需素材；各入口定義集中於對應執行指引。
+正常參數與提示詞使用 request、初始圖使用 prepare-pose，已確認的靜態站姿使用 register-pose、鏡頭補償使用 enable-camera；不手改計畫階段結構。版面座標先取 region_proposals 候選再確認，跨姿態 preserve 共用 reference_geometry。檢查直接使用原檔及數值結果，ZIP 依資料流驗證必需素材；各入口定義集中於對應執行指引。
 
 首次使用或環境變更時，讀取 [環境與工作流對接](references/setup.md)。
 
 初始姿態自動套用[視線與照明預設](references/prompts.md#視線與照明預設一般戰鬥靜態姿態共用)，不要求使用者重複提醒。身體、頭部、視線分別設定及檢查；使用中性柔光，避免帶入參考場景的輪廓光與色光。一般與戰鬥姿態均驗收通過後才進入幾何合成。
 
-成品去背使用獨立 BiRefNet 遮罩工作流，GrowMask 預設 -1；Refine／去特效提示詞保持背景，完成後再用 background_profile 產生 Alpha，不以生成式工作流代替去背。設定、驗證與特效保留限制見環境指引。
+成品清理預設由 Qwen Image 2.1 Turbo Image Edit 對選定區間逐格輸出透明 PNG，同一輪依需要移除特效與外來物件。Python 在原尺寸以 3×3 最小值侵蝕 Alpha 1 px，檢查透明度、細髮與完整肢體。
 
-選段分析使用內建 BiRefNet Alpha 工作流取得原尺寸 GrowMask -1 遮罩，segment.foreground 傳入 profile 與獨立 job 目錄；Python 負責等待、動作分析及影格對應。未設定時依環境指引建立，不要求使用者提供去背工作流。分析遮罩不取代成品 Refine，Refine 後重新產生遮罩。
+選段分析使用內建 BiRefNet 工作流的原尺寸 GrowMask 0 遮罩。segment.foreground 傳入 profile 及獨立 job 目錄。
 
 使用者要求安裝或更新時，讀取 [安裝與更新](references/install.md)，由 Codex 執行下載、安裝與依賴檢查。
 
@@ -41,7 +41,7 @@ description: 使用本機 ComfyUI 將角色參考圖製作成各姿態的 Idle �
 
 編寫前段提示詞時，讀取 [前段提示詞參考](references/prompts.md)。依建立新姿態或微調既有姿態選圖，使用可替換的姿態與動作版型；先判斷動作是否容易生成特效，再選擇省略效果段、白色打擊或白色尾跡樣板。優先考慮可去除性，保持與人物及裝備分離。該指引包含 H3 基本格式、模型技能可用時的銜接及視覺檢查方式，不依賴本次對話或開發者的本機提示詞檔案。
 
-取得影片後，依 [影格表與預覽](references/spritesheet.md)及正式執行計畫完成 segment → cleanup → selection → finish → package。原始分析遮罩只用於選段；確認完整區間後，cleanup 對區間內全部來源影格做必要 Refine／去特效，再逐格產生 Alpha。清理結果通過檢查後，selection 才用這批透明影格執行自適應選幀與等時播放分配；finish 直接使用已清理的選中影格裁切、拼表與預覽，不重新 Refine 或去背。保留原始幀號、PTS、共同尺度與各格位移。跳躍也依此順序，清理完整空中區間後才分別自適應取樣上升與下落，組裝時共用頂點。切點與腰部定位見 [跳躍與空中處理](references/airborne.md)。
+取得影片後，依 [影格表與預覽](references/spritesheet.md)及正式執行計畫完成 segment → cleanup → selection → finish → package。原始分析遮罩只用於選段；確認完整區間後，cleanup 對區間內全部來源影格做必要 Refine／去特效，再逐格產生 Alpha。清理結果通過檢查後，selection 才用這批透明影格執行自適應選幀與等時播放分配；finish 直接使用已清理的選中影格裁切、拼表與預覽，不重新 Refine 或去背。保留原始幀號、PTS、共同尺度與各格位移。跳躍也依此順序，清理完整空中區間後才分別自適應取樣上升與下落，組裝時共用腰部定位與裁切。切點與腰部定位見 [跳躍與空中處理](references/airborne.md)。
 
 `loop`、`return_to_start`、`hold_end_pose` 共用自適應選幀與等時播放序列，預設每輪 1 秒。最終序列 N 格就以 N FPS 播放；以補入來源影格或重複引用同格表達節奏，不設定固定 FPS，也不延長總長。三類各自的循環接點、返回姿勢及結束姿勢各有對應規則。本機 animation.json 保存 playback.sequence 與 fps；交付使用 TXT 說明播放資料，不封存 JSON。GIF 是相同序列的時間量化預覽。完整規則見[影格表與預覽](references/spritesheet.md#等時播放序列)。
 
@@ -49,7 +49,7 @@ description: 使用本機 ComfyUI 將角色參考圖製作成各姿態的 Idle �
 
 觀察到地面來源有垂直鏡頭漂移且具可靠固定背景時，選幀後、成品組裝前依 [背景鏡頭補償](references/camera-alignment.md) 處理；不以固定人體部位代替背景參照。
 
-依[交付指引](references/execution.md#文件接續追加及交付)展示來源影片、GIF 預覽、影格表與素材 ZIP。ZIP 附實際影片輸入圖、ComfyUI 操作 TXT、影格選取說明 TXT 及完整來源逐幀圖片，不收錄 JSON；工作流與分析中間資料保留本機。
+依[交付指引](references/execution.md#成品交付)展示來源影片、GIF 預覽、影格表與素材 ZIP。ZIP 附實際影片輸入圖、ComfyUI 操作 TXT、影格選取說明 TXT 及完整來源逐幀圖片，不收錄 JSON；工作流與分析中間資料保留本機。
 
 完成本次清單並交付 ZIP 後，另起一段提示：「想追加動作，可以直接說『再來我想要產生 XXX 動作』。」
 

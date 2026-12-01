@@ -82,9 +82,9 @@ ZIP 收錄來源影片、GIF、影格表、完整來源影格、選中與透明�
 
 ### 3. 準備 ComfyUI 工作流與去背模型
 
-- **影片生成**：在 ComfyUI 範本開啟 **FastVideo FastH3 I2V**，依提示下載缺少的模型，再匯出 **API 格式 JSON**。也可提供自訂工作流，依實際支援接入首幀、尾幀或其他參考。
+- **影片生成**：在 ComfyUI 範本開啟 **FastVideo FastH3 I2V**，依提示下載缺少的模型。在影片生成子圖保留「模型注意力後端」，將「模型區塊稀疏注意力」設為 Bypass，再匯出 **API 格式 JSON**。也可提供自訂工作流，依實際支援接入首幀、尾幀或其他參考。
 - **影像編輯**：推薦 ComfyUI 範本的 **Qwen Image 2.1 Turbo Image Edit**，用於清理影格；也可匯出自己的圖片編輯工作流。一般和戰鬥站姿預設由 GPT Image 準備。
-- **BiRefNet 去背**：下載 `birefnet.safetensors`，放到本機的 `ComfyUI/models/background_removal/`。技能會使用內建的去背工作流。若模型沒有出現在背景移除模型清單中，重新啟動 ComfyUI 後再檢查。[模型下載](https://huggingface.co/Comfy-Org/BiRefNet/blob/main/background_removal/birefnet.safetensors) · [ComfyUI 官方去背教學](https://docs.comfy.org/tutorials/utility/remove-background-birefnet)
+- **BiRefNet 分析遮罩**：下載 `birefnet.safetensors`，放到本機的 `ComfyUI/models/background_removal/`。技能會使用內建的去背工作流。若模型沒有出現在背景移除模型清單中，重新啟動 ComfyUI 後再檢查。[模型下載](https://huggingface.co/Comfy-Org/BiRefNet/blob/main/background_removal/birefnet.safetensors) · [ComfyUI 官方去背教學](https://docs.comfy.org/tutorials/utility/remove-background-birefnet)
 
 首次使用時，將工作流 JSON 和要存放素材的工作資料夾交給 Codex。Codex 會檢查環境、確認輸入與輸出節點，並將設定保存在工作資料夾，供同一專案後續沿用。[工作流設定細節](references/setup.md)
 
@@ -108,7 +108,7 @@ Codex 會沿用角色基準大小，並重用適合新動作的站姿首幀。�
 
 ## 流程與 ZIP 內容
 
-生成影片後，程式先用 BiRefNet 角色遮罩選出完整動作區間，將該區間全部影格做必要的 Refine／去特效及去背，再用清理後的影格挑選姿勢並分配等時播放序列。透明影格經定位與統一裁切後，會用來製作無限重播的 GIF 和 Sprite Sheet。
+生成影片後，程式先用 BiRefNet 角色遮罩選出完整動作區間，用 Qwen 對該區間全部影格做必要清理並輸出透明圖，Python 將 Alpha 內縮 1 px，再用清理後的影格挑選姿勢並分配等時播放序列。透明影格經定位與統一裁切後，會用來製作無限重播的 GIF 和 Sprite Sheet。
 
 以一個踢擊為例，交付的一份 ZIP 會包含：
 

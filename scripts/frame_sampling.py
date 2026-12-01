@@ -213,7 +213,7 @@ def pose_timing(images, indices, clock, start, end):
 
 def sample_video(video, start, end, count=None, motion_type=None, loop=False,
                  seconds=None, quality='compact',foreground=None,
-                 sampling_method='novelty'):
+                 sampling_method='novelty', *, pose_only=False):
     from spritesheet import sample_indices
     if quality not in PROFILES:
         raise ValueError('Unknown sampling quality')
@@ -258,6 +258,11 @@ def sample_video(video, start, end, count=None, motion_type=None, loop=False,
     selection['method']=sampling_method
     selection['extent_anchors']=anchors
     indices = [start + i for i in selection['indices']]
+    if pose_only:
+        return indices, dict(strategy='local_novelty', quality=quality,
+                             analysis_frames=len(images), selection=selection,
+                             review_required=True,
+                             source_timestamps_seconds=[float(clock.boundary(i)) for i in indices])
     weights,timing_assignment=pose_timing(images,indices,clock,start,end)
     report=dict(strategy='local_novelty',quality=quality,analysis_frames=len(images),
                 analysis_size=list(images[0].size),selection=selection,

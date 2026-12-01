@@ -212,21 +212,23 @@ def selection(video, output, seconds, motion_type, scale=1, start=None, end=None
 
 
 def jump_segment(video, output, rise_start, apex, fall_end, scale=1,
-                 source_overview=None, source_checks=None):
-    if not rise_start < apex < fall_end:
-        raise ValueError('Require rise_start < apex < fall_end')
+                 source_overview=None, source_checks=None, fall_start=None):
+    fall_start = apex if fall_start is None else fall_start
+    if not 0 <= rise_start < apex <= fall_start < fall_end:
+        raise ValueError('Require rise_start < apex <= fall_start < fall_end')
     result = segment(video, output, 'hold_end_pose', scale, rise_start, fall_end,
                      source_overview=source_overview, source_checks=source_checks)
-    result['apex'] = apex
+    result.update(apex=apex, fall_start=fall_start)
     return result
 
 
 def jump_selection(video, output, rise_start, apex, fall_end, roi, rise_seconds, fall_seconds,
-                   rise_count=8, fall_count=8, scale=1, source_overview=None, source_checks=None, interval_file=None):
+                   rise_count=8, fall_count=8, scale=1, source_overview=None, source_checks=None, interval_file=None, fall_start=None):
     from spritesheet import sample_indices,extract_frames
     from airborne import validate_roi
-    if not rise_start < apex < fall_end:
-        raise ValueError('Require rise_start < apex < fall_end')
+    fall_start = apex if fall_start is None else fall_start
+    if not 0 <= rise_start < apex <= fall_start < fall_end:
+        raise ValueError('Require rise_start < apex <= fall_start < fall_end')
     phase_sampling = None
     if interval_file:
         from frame_sampling import sample_video
@@ -236,13 +238,13 @@ def jump_selection(video, output, rise_start, apex, fall_end, roi, rise_seconds,
             raise ValueError('Jump bounds must match the cleaned interval')
         foreground = {'interval_file': interval_file}
         rise, rise_sampling = sample_video(video, rise_start, apex, motion_type='hold_end_pose',
-                                          seconds=rise_seconds, foreground=foreground)
-        fall, fall_sampling = sample_video(video, apex, fall_end, motion_type='hold_end_pose',
-                                          seconds=fall_seconds, foreground=foreground)
+                                          seconds=rise_seconds, foreground=foreground, pose_only=True)
+        fall, fall_sampling = sample_video(video, fall_start, fall_end, motion_type='hold_end_pose',
+                                          seconds=fall_seconds, foreground=foreground, pose_only=True)
         phase_sampling = {'rise': rise_sampling, 'fall': fall_sampling}
     else:
         rise = sample_indices(rise_start, apex, rise_count, False)
-        fall = sample_indices(apex, fall_end, fall_count, False)
+        fall = sample_indices(fall_start, fall_end, fall_count, False)
     indices = sorted(set(rise+fall))
     images = extract_frames(video,indices,output)
     validate_roi(images[indices.index(apex)],roi)

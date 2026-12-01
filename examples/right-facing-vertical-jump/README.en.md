@@ -4,11 +4,11 @@
 
 [Back to home](../../README.en.md)
 
-One right-facing jump in place, delivered as rise and fall animations with a shared apex.
+One right-facing jump in place, split into rise and fall animations.
 
 ## 1. Character reference
 
-Start with the uploaded character and requested movement. This example uses a base character size of 256.
+Start with the uploaded character and requested movement. This example uses a base character size of 512.
 
 ![Character reference](../right-facing-kick/character-reference.png)
 
@@ -22,29 +22,29 @@ Reuse the relaxed standing pose from the walk example.
 
 Reuse the Python-composited gray wall and floor from the walk example as the actual first frame.
 
-![Video input prepared by Python](../right-facing-walk-loop/video-input.png)
+![Video input prepared by Python](../right-facing-walk-loop/stage-layout-guide.png)
 
 ## 4. Source video from ComfyUI
 
 Generate the complete jump in local ComfyUI from the first frame above and the jump prompt.
 
-https://github.com/user-attachments/assets/183aaec4-4aee-4a95-a7ab-32870334e9cc
+https://github.com/user-attachments/assets/f44de0bd-69ba-4eb7-85f3-896a09d1f6a5
 
-## 5. Mask analysis and complete motion interval
+## 5. Motion interval
 
-The mask sheet shows all 73 source frames in the same layout as the other examples. Cyan marks airborne frames 13–45 and yellow marks the shared apex at frame 24. Cut points were reviewed in the source video.
+The source has 73 frames. Cyan marks rise frames 13–19 and fall frames 48–50. Gold marks the transition poses at frames 19 and 48.
 
 ![Mask analysis and complete motion interval](analysis-selection.png)
 
 ## 6. Cleanup and background removal for every interval frame
 
-Remove the background from frames 13–45. Each group shows the input, the unchanged image, and the transparent output on a checkerboard.
+Qwen removes the background from source frames 13–50. Python erodes the alpha by 1 px.
 
 ![Cleanup and background removal for every interval frame](frame-processing.png)
 
 ## 7. Adaptive sampling from cleaned frames
 
-Sample rise and fall separately from the cleaned full-rate 24 FPS source. Align and crop both phases together, using the same frame 24 as the apex.
+Rise ends at the completed knee tuck, and fall starts as the legs extend. The selected frames are 13, 15, 19 and 48, 49, 50. Both phases share waist alignment and cropping.
 
 ![Adaptive sampling from cleaned frames](cleaned-selection.png)
 
@@ -52,7 +52,7 @@ Sample rise and fall separately from the cleaned full-rate 24 FPS source. Align 
 
 ### Rise
 
-7 PNG · 12 FPS
+3 sprite frames · 3 FPS · 1 second
 
 ![Rise GIF](rise-preview.gif)
 
@@ -60,7 +60,7 @@ Sample rise and fall separately from the cleaned full-rate 24 FPS source. Align 
 
 ### Fall
 
-8 PNG · 22 FPS
+3 sprite frames · 3 FPS · 1 second
 
 ![Fall GIF](fall-preview.gif)
 

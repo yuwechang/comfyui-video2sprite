@@ -36,6 +36,9 @@ def run(segment_file, image_profile, background_profile, job, output,
     segment=json.loads(Path(segment_file).read_text(encoding='utf-8'))
     if type(effects_present) is not bool or type(refine_required) is not bool:
         raise ValueError('Cleanup requires reviewed effects and refinement booleans')
+    native_alpha = background_profile is None
+    if native_alpha and not prompt_file:
+        raise ValueError('Native Alpha cleanup requires a transparency prompt')
     scale=segment.get('scale',1) if scale is None else scale
     if not isinstance(scale,(int,float)) or not math.isfinite(scale) or scale<=0:
         raise ValueError('Scale must be finite and positive')
@@ -50,7 +53,8 @@ def run(segment_file, image_profile, background_profile, job, output,
         target.parent.mkdir(parents=True,exist_ok=True)
         image.save(target);paths.append(str(target.resolve()))
     report=dict(cropped_frames=paths,sample_indices=indices,frame_backgrounds=[[128,128,128]]*len(paths))
-    records=refine_frames(report,image_profile,prompt_file,job,background_profile,refine_required)
+    records=refine_frames(report,image_profile,prompt_file,job,background_profile,
+                          refine_required or native_alpha, alpha_erosion=native_alpha)
     clock=FrameClock.read(segment['video'])
     for record in records:
         record['sha256']=digest(record['refined'])
@@ -58,8 +62,8 @@ def run(segment_file, image_profile, background_profile, job, output,
     result={**segment,'records':records,'size':list(images[0].size),
         'original_frame_size':original_size,'frame_scale':scale,
         'assembly_scale':scale,
-        'video_sha256':digest(segment['video']),'image_edit_performed':refine_required,
-        'background_profile':str(Path(background_profile).resolve())}
+        'video_sha256':digest(segment['video']),'image_edit_performed':refine_required or native_alpha,
+        'background_profile':str(Path(background_profile).resolve()) if background_profile else None}
     if report.get('refinement_prompt'):result['refinement_prompt']=report['refinement_prompt']
     target=Path(output)/'interval.json';save(target,result)
     return {**result,'interval_file':str(target.resolve())}
@@ -130,6 +134,9 @@ def adopt(current, replacements, output):
             with Image.open(record['input']) as original:
                 if source.size!=original.size:raise ValueError('Interval correction dimensions changed')
             frame=source.convert('RGBA').crop((0,0,*data['size']))
+        if data.get('background_profile') is None:
+            from finish_animation import erode_alpha
+            frame = erode_alpha(frame)
         low,high=frame.getchannel('A').getextrema()
         if low!=0 or high<128:raise ValueError('Interval correction is opaque or empty')
         target=Path(output)/f'accepted-{index}.png';target.parent.mkdir(parents=True,exist_ok=True)

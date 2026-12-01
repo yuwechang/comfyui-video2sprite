@@ -10,7 +10,7 @@ from PIL import Image
 import generate as g
 
 
-def process(profile_path, image_path, prompt, job, timeout=1800):
+def process(profile_path, image_path, prompt, job, timeout=1800, *, track_timing=False):
     import websocket
     folder = Path(job).resolve()
     folder.mkdir(parents=True, exist_ok=True)
@@ -19,7 +19,8 @@ def process(profile_path, image_path, prompt, job, timeout=1800):
     fingerprint = hashlib.sha256(Path(profile_path).read_bytes() + Path(image_path).read_bytes()
                                  + (prompt.encode('utf-8') if prompt is not None else b'\x00no-prompt')).hexdigest()
     ws = None
-    if state_path.exists():
+    fresh = not state_path.exists()
+    if not fresh:
         state = json.loads(state_path.read_text(encoding='utf-8'))
         if state.get('fingerprint') != fingerprint:
             raise ValueError('Job inputs changed; use a new job directory')
@@ -41,6 +42,10 @@ def process(profile_path, image_path, prompt, job, timeout=1800):
             pass
         state = {'url': base, 'fingerprint': fingerprint, 'status': 'submitting',
                  'client_id': client_id, 'output_node': str(profile['output_node'])}
+        if track_timing:
+            from comfy_timings import workload
+            with Image.open(image_path) as source:
+                state['timing_workload'] = workload('cleanup', base, profile_path, source.size)
         g.save(state_path, state)
         result = g.request(base, '/prompt', {'prompt': graph, 'client_id': client_id})
         if not result.get('prompt_id') or result.get('node_errors'):
@@ -48,7 +53,7 @@ def process(profile_path, image_path, prompt, job, timeout=1800):
         state.update({'prompt_id': result['prompt_id'], 'status': 'waiting'})
         g.save(state_path, state)
     try:
-        history = g.wait_for_result(state['url'], state['prompt_id'], ws, timeout, state_path, state)
+        history = g.wait_for_result(state['url'], state['prompt_id'], ws, timeout, state_path, state, fresh=fresh)
         g.save(folder / 'history.json', history)
         candidates = {}
         for item in g.descriptors(history.get('outputs', {}).get(state['output_node'], {})):

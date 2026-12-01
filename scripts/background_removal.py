@@ -6,7 +6,7 @@ from PIL import Image
 from process_image import process
 
 
-def configure(output,url='http://127.0.0.1:8188',model='birefnet.safetensors',grow_mask=-1):
+def configure(output,url='http://127.0.0.1:8188',model='birefnet.safetensors',grow_mask=0):
     from generate import request,save
     info=request(url,'/object_info/LoadBackgroundRemovalModel')
     field=info['LoadBackgroundRemovalModel']['input']['required']['bg_removal_name']
@@ -60,7 +60,7 @@ if __name__=='__main__':
     bind=sub.add_parser('configure')
     bind.add_argument('--url',default='http://127.0.0.1:8188')
     bind.add_argument('--model',default='birefnet.safetensors')
-    bind.add_argument('--grow-mask',type=int,default=-1)
+    bind.add_argument('--grow-mask',type=int,default=0)
     bind.add_argument('--output',default='.local/background-profile.json')
     run=sub.add_parser('run')
     for name in ('profile','image','job'):run.add_argument('--'+name,required=True)

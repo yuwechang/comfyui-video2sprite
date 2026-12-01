@@ -57,11 +57,33 @@ def accept(job, image):
             'stage_args':str(folder/'stage-args.json')}
 
 
+def register(job, image):
+    """Record an existing still image without a generation request."""
+    folder = Path(job).resolve()
+    if folder.exists() and any(folder.iterdir()):
+        raise ValueError('Use a new pose job; existing records are immutable')
+    image = Path(image).resolve()
+    with Image.open(image) as source:
+        if getattr(source, 'n_frames', 1) != 1:
+            raise ValueError('Provide a single static pose image')
+        source.verify()
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / ('result' + image.suffix.lower())
+    shutil.copyfile(image, target)
+    manifest = folder / 'manifest.json'
+    write(manifest, {'provider': 'provided', 'file': str(target),
+                     'sha256': digest(target), 'lineage': []})
+    return {'manifest': str(manifest), 'file': str(target)}
+
+
 def load_manifest(manifest):
     data=json.loads(Path(manifest).read_text(encoding='utf-8'))
     records=data.get('lineage',[])+[data]
     for record in records:
-        for key,hash_key in (('reference','reference_sha256'),('prompt_file','prompt_sha256'),('file','sha256')):
+        fields = [('file', 'sha256')]
+        if record['provider'] != 'provided':
+            fields.extend((('reference','reference_sha256'), ('prompt_file','prompt_sha256')))
+        for key,hash_key in fields:
             if digest(record[key])!=record[hash_key]:raise ValueError('Pose material changed: '+record[key])
     return {'file':data['file'],'record':{k:v for k,v in data.items() if k!='lineage'},
             'lineage':data.get('lineage',[]),'provider':data['provider']}

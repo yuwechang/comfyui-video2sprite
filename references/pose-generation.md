@@ -6,6 +6,17 @@
 
 先使用角色圖加文字；需要指定關節配置或文字調整仍不準時，才考慮姿勢模板，模板不取代角色體型與比例。目前正式登錄入口支援單張參考；多圖需先有完整多圖資料接點，不把未登錄圖片混入正常製作。
 
+## 沿用已確認的靜態站姿
+
+使用者上傳或工作區已有合適的靜態站姿時，建立角色與執行計畫後，直接登錄至對應的一般或戰鬥參考任務。
+
+```text
+python scripts/execution_plan.py --plan work/execution.json register-pose --task combat-reference --image stance.png
+python scripts/execution_plan.py --plan work/execution.json run
+```
+
+程式保存原圖副本和雜湊，來源標記為 provided。沿用既有姿態審查、接地錨點及版面流程。預設 stage 可接受非透明站姿，版面階段會提取人物。相同計畫已完成登錄的姿態由後續任務直接引用。
+
 ## 提示詞及正式登錄
 
 一般與戰鬥姿態均自動套用[視線與照明預設](prompts.md#視線與照明預設一般戰鬥靜態姿態共用)：分開指定身體、頭部及注視目標，統一中性柔光，不沿用參考場景的輪廓光或色光。使用者明確指定時才覆蓋。驗收將視線記入 pose、角色照明及跨姿態一致性記入 identity；未通過先修正，不接入 Python 場景合成。細節與停止條件集中於上述指引。
@@ -28,7 +39,7 @@ python scripts/execution_plan.py --plan work/execution.json prepare-pose --task 
 python scripts/pose_reference.py accept --job work/character/references/combat/pose --image ACTUAL_OUTPUT.png
 ```
 
-`accept` 保存圖片、實際輸入、提示詞及雜湊，不代表視覺合格。計畫預設的 `pose_reference` 階段讀取 `manifest.json`，要求姿態、身份、身體尺度與背景檢查，通過才接入既有 geometry。素材經資料流保存於本機；ZIP 僅收錄[交付指引](execution.md#文件接續追加及交付)定義的內容，不在交付時重新蒐集或補寫提示詞。
+`accept` 保存圖片、實際輸入、提示詞及雜湊，不代表視覺合格。計畫預設的 `pose_reference` 階段讀取 `manifest.json`，要求姿態、身份、身體尺度與背景檢查，通過才接入既有 geometry。素材經資料流保存於本機；ZIP 僅收錄[交付指引](execution.md#成品交付)定義的內容，不在交付時重新蒐集或補寫提示詞。
 
 局部修正只改有問題的部分。以新 job 呼叫 prepare，加 `--previous PREVIOUS_MANIFEST.json`，其 reference 必須為前次登錄的輸出；再呼叫工具、accept，使用 configure 的 `--file` 指向 accept 回傳的 `stage_args`，將未完成的 pose 階段改指向新 manifest。已完成階段以新任務處理。使用者另傳的處理圖視為新輸入，不能冒充前次產物。眼神錯誤先改眼神，不自動轉動頭部或重做全身。各次實際輸入及提示詞均由登錄保留。
 

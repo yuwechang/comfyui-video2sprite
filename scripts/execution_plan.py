@@ -248,8 +248,20 @@ class Plan:
 
     def _run(self):
         tasks = self.config['tasks']
+        unused = {dependency for task in tasks
+                  for dependency in task.get('replaced_references', [])}
+        dependencies = {task['id']: task.get('depends_on', []) for task in tasks}
+        needed = set(dependencies) - unused
+        pending = list(needed)
+        while pending:
+            for dependency in dependencies[pending.pop()]:
+                if dependency not in needed:
+                    needed.add(dependency)
+                    pending.append(dependency)
         for task in tasks:
             task_id = task['id']
+            if task_id not in needed:
+                continue
             state = self.state['tasks'].setdefault(task_id, {'status': 'pending', 'steps': {}, 'assets': {}})
             if any(self.state['tasks'].get(dep, {}).get('status') != 'completed'
                    for dep in task.get('depends_on', [])):
@@ -274,6 +286,8 @@ class Plan:
                 folder.mkdir(parents=True, exist_ok=True)
                 try:
                     arguments = self.resolve(step.get('args', {}))
+                    if step.get('prepared_input_sha256') and file_digest(arguments['image']) != step['prepared_input_sha256']:
+                        raise ValueError('Registered prepared first frame changed')
                     function = OPERATIONS.get(operation)
                     if function:
                         signature = inspect.signature(function)
@@ -290,7 +304,9 @@ class Plan:
                         if operation in ('finish', 'jump_finish') and 'prompt_file' in missing:
                             if arguments.get('refine_required') is False or (arguments.get('effects_present') and arguments.get('remove_effects_prompt_file')):
                                 missing.remove('prompt_file')
-                        if operation=='interval_cleanup' and arguments.get('refine_required') is True and not arguments.get('prompt_file'):
+                        if operation=='interval_cleanup' and 'background_profile' in missing:
+                            missing.remove('background_profile')
+                        if operation=='interval_cleanup' and (arguments.get('refine_required') is True or arguments.get('background_profile') is None) and not arguments.get('prompt_file'):
                             missing.append('prompt_file')
                         if missing:
                             raise ValueError('Fill required stage arguments: '+', '.join(missing))
@@ -464,6 +480,76 @@ class Plan:
         from task_inputs import prepare_pose
         if self.state['tasks'].get(task,{}).get('steps',{}):raise ValueError('Prepare pose before executing reference task')
         return prepare_pose(self.config,task,values,self.workspace)
+
+    @exclusive
+    def register_video_input(self, task, image, restore_scale, stage_anchor):
+        import math
+        from PIL import Image
+
+        target = next((item for item in self.config['tasks'] if item['id'] == task), None)
+        step = next((item for item in target['steps'] if item['id'] == 'video'), None) if target else None
+        if not step or target.get('is_idle'):
+            raise ValueError('Choose an animation task with a video stage')
+        args = step['args']
+        if not step.get('prepared_input_sha256') and 'stage_preparation' not in args:
+            raise ValueError('Task must start from a prepared stage image')
+        record = self.state['tasks'].get(task, {}).get('steps', {}).get('video', {})
+        if record.get('status') not in (None, 'pending') or record.get('fingerprint'):
+            raise ValueError('Register before running the video stage')
+        if not math.isfinite(restore_scale) or restore_scale <= 0 or not 0 < stage_anchor < 1:
+            raise ValueError('Restore scale must be positive and stage anchor must be between 0 and 1')
+
+        path = Path(image).resolve(strict=True)
+        with Image.open(path) as frame:
+            width, height = frame.size
+            frame.load()
+            if frame.format != 'PNG':
+                raise ValueError('Prepared first frame must be PNG')
+        digest = file_digest(path)
+        preparation = args.get('stage_preparation')
+        if preparation:
+            layout_id = preparation['from'].split('.')[0]
+            references = {item['id']: item.get('depends_on', []) for item in self.config['tasks']
+                          if item.get('kind') == 'reference'}
+            if layout_id not in references:
+                raise ValueError('Prepared input cannot replace a layout inside the animation task')
+            replaced = {layout_id}
+            pending = [layout_id]
+            while pending:
+                for dependency in references[pending.pop()]:
+                    if dependency in references and dependency not in replaced:
+                        replaced.add(dependency)
+                        pending.append(dependency)
+            target['replaced_references'] = sorted(replaced)
+            target['depends_on'] = [dependency for dependency in target['depends_on'] if dependency != layout_id]
+        args.pop('stage_preparation', None)
+        args.pop('stage_column', None)
+        args.update(image=str(path), width=width, height=height,
+                    restore_scale=restore_scale, stage_anchor=stage_anchor)
+        step['prepared_input_sha256'] = digest
+        save(self.path, self.config)
+        return {'status': 'registered', 'task': task, 'image': str(path),
+                'width': width, 'height': height, 'restore_scale': restore_scale,
+                'stage_anchor': stage_anchor}
+
+    @exclusive
+    def register_pose(self, task, image):
+        from pose_reference import register
+        target = next((item for item in self.config['tasks']
+                       if item['id'] == task and item.get('kind') == 'reference'), None)
+        step = next((step for step in target['steps'] if step['id'] == 'pose'), None) if target else None
+        if step is None:
+            raise ValueError('Select a static stance reference task')
+        if self.state['tasks'].get(task, {}).get('steps', {}).get('pose'):
+            raise ValueError('Register the pose before executing the reference task')
+        job = Path('work/character/references') / target['stance'] / 'provided-pose'
+        record = register(job, image)
+        step.update(operation='pose_reference', args={
+            'manifest': record['manifest'],
+            'require_transparent': self.config.get('background_mode') == 'plain',
+        })
+        save(self.path, self.config)
+        return {**record, 'task': task}
 
     @exclusive
     def prepare_end_pose(self, task, values):
@@ -711,6 +797,12 @@ def main():
     export=sub.add_parser('export-materials');export.add_argument('--task',nargs='+',required=True);export.add_argument('--output',required=True)
     request=sub.add_parser('request');request.add_argument('--file',required=True)
     pose=sub.add_parser('prepare-pose');pose.add_argument('--task',required=True);pose.add_argument('--file',required=True)
+    register_pose=sub.add_parser('register-pose');register_pose.add_argument('--task',required=True);register_pose.add_argument('--image',required=True)
+    prepared = sub.add_parser('register-video-input')
+    prepared.add_argument('--task', required=True)
+    prepared.add_argument('--image', required=True)
+    prepared.add_argument('--restore-scale', required=True, type=float)
+    prepared.add_argument('--stage-anchor', required=True, type=float)
     endpose=sub.add_parser('prepare-end-pose');endpose.add_argument('--task',required=True);endpose.add_argument('--file',required=True)
     camera=sub.add_parser('enable-camera');camera.add_argument('--task',required=True);camera.add_argument('--regions-file',required=True)
     display=sub.add_parser('display')
@@ -811,6 +903,10 @@ def main():
             result = plan.request(read(args.file))
         elif args.command == 'prepare-pose':
             result = plan.prepare_pose(args.task,read(args.file))
+        elif args.command == 'register-pose':
+            result = plan.register_pose(args.task,args.image)
+        elif args.command == 'register-video-input':
+            result = plan.register_video_input(args.task, args.image, args.restore_scale, args.stage_anchor)
         elif args.command == 'prepare-end-pose':
             result = plan.prepare_end_pose(args.task,read(args.file))
         elif args.command == 'enable-camera':

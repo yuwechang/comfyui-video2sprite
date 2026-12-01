@@ -35,7 +35,7 @@
   },
   "24": {
     "inputs": {
-      "expand": -1,
+      "expand": 0,
       "tapered_corners": true,
       "mask": [
         "2",

@@ -8,6 +8,7 @@ from workflow_ops import OPERATIONS
 TEMPLATES={
  'pose':Template('$target。保留$preserve。完整全身、貼近人物構圖且只留小邊距。$background。'),
  'video_i2v':Template('For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\nintegrated_multimodal_description: [Shot 1] $description\n\noverall_soundscape: $soundscape\n\nnon_diegetic_music: $music'),
+ 'cleanup_alpha':Template('將背景和投影移除並輸出真正透明的 PNG。保留$preserve，以及來源的動作姿勢、角色比例、畫面位置及原畫布尺寸。$effects。'),
  'refine':Template('清理這張角色動畫影格，修復動態模糊，保持$preserve。保留當前動作姿勢、角色尺度、畫布內位置與畫布尺寸，保持原背景。$effects。')}
 
 def render(value):
@@ -82,7 +83,8 @@ def missing_inputs(config,state):
                 if not (step['args'].get('pose') or {}).get('model'):required.add('pose.model')
             if step['operation'] in ('finish','jump_finish') and step.get('args',{}).get('refine_required') is False:
                 required.discard('prompt_file')
-            if step['operation']=='interval_cleanup' and step.get('args',{}).get('refine_required') is True:
+            if step['operation']=='interval_cleanup':required.discard('background_profile')
+            if step['operation']=='interval_cleanup' and (step['args'].get('refine_required') is True or step['args'].get('background_profile') is None):
                 required.add('prompt_file')
             fields=sorted(k for k in required if step.get('args',{}).get(k) is None)
             if fields:missing.append({'task':task['id'],'stage':step['id'],'fields':fields})

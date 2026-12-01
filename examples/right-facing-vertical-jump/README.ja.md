@@ -4,11 +4,11 @@
 
 [ホームへ戻る](../../README.ja.md)
 
-右向きのその場ジャンプを、頂点を共有する上昇と下降に分けます。
+右向きのその場ジャンプを、上昇と下降に分けます。
 
 ## 1. キャラクター参考画像
 
-参考画像と希望する動作から開始します。本例の基準サイズは 256 です。
+参考画像と希望する動作から開始します。本例の基準サイズは 512 です。
 
 ![キャラクター参考画像](../right-facing-kick/character-reference.png)
 
@@ -22,29 +22,29 @@
 
 歩行例で Python により合成した灰色の壁と床の画像を開始フレームとして使います。
 
-![Python による動画入力画像](../right-facing-walk-loop/video-input.png)
+![Python による動画入力画像](../right-facing-walk-loop/stage-layout-guide.png)
 
 ## 4. ComfyUI の元動画
 
 上の開始画像とジャンプの指示を使い、ローカルの ComfyUI で動作全体を生成します。
 
-https://github.com/user-attachments/assets/183aaec4-4aee-4a95-a7ab-32870334e9cc
+https://github.com/user-attachments/assets/f44de0bd-69ba-4eb7-85f3-896a09d1f6a5
 
-## 5. マスク解析と完全な動作区間
+## 5. 動作区間
 
-他の例と同じマスク一覧で全73フレームを表示します。水色の枠は空中区間の13～45、黄色の枠は共通の頂点24です。分割点は元動画で確認しました。
+全73コマ。上昇13–19と下降48–50を水色で示し、切り替え姿勢19と48を黄色で示します。
 
 ![マスク解析と完全な動作区間](analysis-selection.png)
 
 ## 6. 区間内の全コマの修正と背景除去
 
-13～45の背景を除去します。各組は入力、修正不要の元画像、市松模様に載せた透過結果の順です。
+Qwen で元動画の13–50コマを透過し、Python で Alpha を1 px収縮します。
 
 ![区間内の全コマの修正と背景除去](frame-processing.png)
 
 ## 7. 修正後のコマから自動選択
 
-元動画の24 FPSで各区間のコマを自動選択します。腰の位置合わせ、トリミング、頂点の24フレーム目を共有します。
+上昇は膝を引き上げた姿勢で終わり、下降は脚を伸ばし始めた姿勢から始まります。上昇は13・15・19、下降は48・49・50です。腰の位置と切り抜き範囲を共用します。
 
 ![修正後のコマから自動選択](cleaned-selection.png)
 
@@ -52,7 +52,7 @@ https://github.com/user-attachments/assets/183aaec4-4aee-4a95-a7ab-32870334e9cc
 
 ### 上昇
 
-7 PNG · 12 FPS
+素材3枚 · 3 FPS · 1秒
 
 ![上昇 GIF](rise-preview.gif)
 
@@ -60,7 +60,7 @@ https://github.com/user-attachments/assets/183aaec4-4aee-4a95-a7ab-32870334e9cc
 
 ### 下降
 
-8 PNG · 22 FPS
+素材3枚 · 3 FPS · 1秒
 
 ![下降 GIF](fall-preview.gif)
 

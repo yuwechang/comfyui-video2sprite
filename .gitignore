@@ -31,3 +31,6 @@ htmlcov/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# 本機開發測試
+/tests/

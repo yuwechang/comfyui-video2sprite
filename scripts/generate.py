@@ -98,13 +98,16 @@ def history_result(base, prompt_id):
     return item if status.get('completed') else None
 
 
-def wait_for_result(base, prompt_id, ws, timeout, state_path, state):
+def wait_for_result(base, prompt_id, ws, timeout, state_path, state, *, fresh=False):
     import websocket
     if not math.isfinite(timeout) or timeout<=0:raise ValueError('Wait timeout must be finite and positive')
     deadline = time.monotonic() + timeout
-    next_history = time.monotonic()  # Covers resumed tasks and lost completion events.
+    from comfy_timings import estimate, remember, FALLBACK_SECONDS
+    key = state.get('timing_workload')
+    delay = min(estimate(key), timeout / 2 if timeout < 120 else timeout - 60) if key and fresh else 0
+    next_history = time.monotonic() + delay
     telemetry={'history_checks':0,'events':0,'transport':'websocket' if ws else 'history',
-               'timed_out':False}
+               'timed_out':False, 'first_history_delay_seconds': delay}
     state['wait']=telemetry
     while time.monotonic() < deadline:
         if time.monotonic() >= next_history:
@@ -120,8 +123,10 @@ def wait_for_result(base, prompt_id, ws, timeout, state_path, state):
                 raise
             save(state_path,state)
             if result:
+                if key:
+                    remember(key, prompt_id, result)
                 return result
-            next_history = time.monotonic() + (60 if ws else 15)
+            next_history = time.monotonic() + (FALLBACK_SECONDS if key or ws else 15)
         if ws:
             try:
                 ws.settimeout(max(.001,min(next_history,deadline)-time.monotonic()))
@@ -129,7 +134,8 @@ def wait_for_result(base, prompt_id, ws, timeout, state_path, state):
                 if not raw:
                     ws.close()
                     ws = None
-                    telemetry['transport']='history';next_history=0
+                    telemetry['transport']='history'
+                    if not key:next_history=0
                     continue
                 if not isinstance(raw, str):
                     continue
@@ -152,7 +158,8 @@ def wait_for_result(base, prompt_id, ws, timeout, state_path, state):
             except (websocket.WebSocketException, OSError):
                 ws.close()
                 ws = None
-                telemetry['transport']='history';next_history=0
+                telemetry['transport']='history'
+                if not key:next_history=0
         else:
             time.sleep(max(0,min(next_history,deadline)-time.monotonic()))
     telemetry['timed_out']=True
@@ -220,7 +227,8 @@ def run(args):
                         seconds=args.seconds, seed=args.seed)
         if megapixels is not None:contract['megapixels'] = megapixels
         if extra_images:contract['extra_images']=[file_digest(path) for path in extra_images]
-    if state_path.exists():
+    fresh = not state_path.exists()
+    if not fresh:
         state = json.loads(state_path.read_text(encoding='utf-8'))
         if contract is not None and state.get('input_contract') != contract:
             raise ValueError('Video job inputs changed; use a new job directory')
@@ -300,6 +308,14 @@ def run(args):
         state = {'url': base, 'client_id': client_id, 'status': 'submitting',
                  'output_node': str(profile['output_node']), 'input_contract': contract, 'megapixels': values.get('megapixels'),
                  'frames': frames, 'fps': rules['fps'], 'seed': args.seed}
+        from comfy_timings import workload
+        from PIL import Image
+        with Image.open(args.image) as source:
+            input_size = source.size
+        state['timing_workload'] = workload('video', base, args.profile, input_size,
+                                            values.get('megapixels'), values.get('width'),
+                                            values.get('height'), frames, rules['fps'],
+                                            bool(args.image2), len(extra_images))
         save(state_path, state)
         # Never automatically repeat POST /prompt: a lost response may still mean acceptance.
         result = request(base, '/prompt', {'prompt': graph, 'client_id': client_id})
@@ -308,7 +324,7 @@ def run(args):
         state.update({'prompt_id': result['prompt_id'], 'status': 'waiting'})
         save(state_path, state)
     try:
-        result = wait_for_result(base, state['prompt_id'], ws, args.timeout, state_path, state)
+        result = wait_for_result(base, state['prompt_id'], ws, args.timeout, state_path, state, fresh=fresh)
         save(folder / 'history.json', result)
         videos = download(base, result, state['output_node'], folder)
         stream = videos[0]['info']['streams'][0]

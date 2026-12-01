@@ -10,19 +10,19 @@
 
 依使用者角色圖、動作與基準尺寸開始；一般／戰鬥站姿由動作需求判定。只有要求待機動畫才生成 Idle 影片，靜態站姿首幀不等於額外製作待機動畫。
 
-| 階段 | 指引 | 程式接點 |
+| 階段 | 指引與可直接讀取的章節 | 程式接點 |
 | --- | --- | --- |
-| 需求、姿態與基準尺寸 | character-plan.md | character_plan.py、execution_plan.py create／request |
-| 首幀及必要尾幀 | pose-generation.md、prompts.md | execution_plan.py prepare-pose／prepare-end-pose、pose_reference.py |
-| 角色尺度、站位與演出留白 | image-processing.md | prepare_character.py（geometry） |
-| 來源影片 | generation.md | workflow_ops.video → generate.py；需要時 keyframe_background.py |
-| 來源範圍與動作區間 | spritesheet.md | workflow_ops.source／selection → check_video_bounds.py、select_segment.py |
-| 選幀與等時播放 | spritesheet.md、pose-sampling.md | frame_sampling.py／loop_sampling.py；真人姿態入口 pose_sampling.py → pose_keyframes.py → pose_transitions.py；最終 equal_playback.py（一般動作過渡素材由 linear_supplements.py 計算） |
-| 全區間必要清理與去背 | spritesheet.md | interval_cleanup.py、finish_animation.py refine_frames、process_image.py |
-| 定位與成品組裝 | spritesheet.md、airborne.md、camera-alignment.md | finish_animation.py finish_refined；依條件使用 airborne_pipeline.py／camera_alignment.py |
+| 需求、姿態與基準尺寸 | character-plan.md「首次開始」 | character_plan.py、execution_plan.py create／request |
+| 首幀及必要尾幀 | pose-generation.md「沿用已確認的靜態站姿」「提示詞及正式登錄」「無法達到結束姿勢時建立尾幀」 | execution_plan.py prepare-pose／register-pose／prepare-end-pose、pose_reference.py |
+| 角色尺度、站位與演出留白 | image-processing.md「固定牆地場地（預設）」 | prepare_character.py（geometry） |
+| 來源影片 | generation.md「影片輸入與首尾幀」「動作提示詞與時長」「提交與接續」「來源影片驗收」 | workflow_ops.video → generate.py；需要時 keyframe_background.py |
+| 來源範圍與動作區間 | spritesheet.md「動作類型與區間」 | workflow_ops.source／selection → check_video_bounds.py、select_segment.py |
+| 全區間必要清理與去背 | spritesheet.md「全區間清理」 | interval_cleanup.py、finish_animation.py refine_frames、process_image.py |
+| 選幀與等時播放 | spritesheet.md「依動作類型選幀與保留節奏」「等時播放序列」／pose-sampling.md | frame_sampling.py／loop_sampling.py；真人姿態入口 pose_sampling.py → pose_keyframes.py → pose_transitions.py；最終 equal_playback.py（一般動作過渡素材由 linear_supplements.py 計算） |
+| 定位與成品組裝 | spritesheet.md「成品定位與組裝」、airborne.md「腰部垂直定位」、camera-alignment.md | finish_animation.py finish_refined；依條件使用 airborne_pipeline.py／camera_alignment.py |
 | 影格表與 GIF | spritesheet.md | spritesheet.py |
-| ZIP 與兩份 TXT | 本頁交付定義 | execution_plan.py package → material_contract.py、delivery_guide.py、package_delivery.py |
-| 聊天展示 | 本頁交付定義 | 來源影片、GIF、PNG、ZIP；需要展示倍率時 display_previews.py |
+| ZIP 與兩份 TXT | 本頁「成品交付」 | execution_plan.py package → material_contract.py、delivery_guide.py、package_delivery.py |
+| 聊天展示 | 本頁「成品交付」 | 來源影片、GIF、PNG、ZIP；需要展示倍率時 display_previews.py |
 
 表中的內部模組由正式計畫呼叫，不由 Codex 另外編排流程。各階段的素材、參數與必要審查透過計畫資料流銜接；測試驗證這些行為，不構成第二套製作流程。
 
@@ -51,6 +51,16 @@ python scripts/execution_plan.py --plan work/execution.json create-video --video
 
 要保留初始圖的簡單背景與地面時，create 加 `--background-mode preserve`。程式直接建立 pose → layout，不加入透明 standing 編輯；用 request 填入 layout 的 subject_box、ground_anchor，bottom_ratio 預設 0.15。plain 模式使用透明參考的 standing 流程。extend 沿用計畫的背景模式，不手動刪改階段。多姿態共用尺度的 reference_geometry 由範本建立依賴；座標與 source_coordinate_scale 的用途見[圖片預處理](image-processing.md#保留原圖牆面與地面)。
 
+## 沿用已準備好的影片首幀
+
+先建立角色及執行計畫，再於指定動作的影片階段開始前登錄已準備好的 PNG。可使用上傳的首幀或前一次製作的首幀。先確認站姿、朝向與角色站位適合本次動作。
+
+```text
+python scripts/execution_plan.py --plan work/execution.json register-video-input --task normal-jump --image video-input.png --restore-scale 0.38 --stage-anchor 0.5
+```
+
+從原版面的 preparation.json 取 restore_scale。stage-anchor 是鞋底水平站位占畫布寬度的比例，置中為 0.5。實際輸出影片仍會依高度換算成品尺度。登錄後用 request 設定尚未提交的影片與後續參數，再執行 run。只有仍被其他動作使用的共用參考階段才需要執行。
+
 ## 一份請求設定未執行階段
 
 正常填入語意資料使用 `python scripts/execution_plan.py --plan work/execution.json request --file work/request.json`。request 的 tasks 以任務 ID 對應階段 ID；parameters 只更新指定欄位並保留既有引用，prompts 由 Python 產生 UTF-8 檔案及 prompt_file，不手動複製整份 args。多個任務寫在同一 tasks 中，全部驗證通過才寫入。已執行或已產生結果的階段不能使用此入口覆寫。
@@ -58,10 +68,10 @@ python scripts/execution_plan.py --plan work/execution.json create-video --video
 回傳的 pending_inputs 彙整所有未完成階段仍缺少的必要欄位；這是資料完整性摘要，不代表實際檔案與模型能力已驗證。依摘要只補缺欄，不重新讀取或複製完整計畫。
 
 ```json
-{"tasks":{"TASK":{"video":{"parameters":{"seconds":4},"prompts":{"prompt_file":{"template":"video_i2v","values":{"description":"依實際圖片與需求填完整演出、固定鏡頭及結束行為","soundscape":"符合演出的環境及物理聲音","music":"N/A"}}}},"cleanup":{"prompts":{"prompt_file":{"template":"refine","values":{"preserve":"需保持的身份、風格、實體裝備及關係","effects":"移除實際殘留的效果並保留角色細節"}}}}}}}
+{"tasks":{"TASK":{"video":{"parameters":{"seconds":4},"prompts":{"prompt_file":{"template":"video_i2v","values":{"description":"依實際圖片與需求填完整演出、固定鏡頭及結束行為","soundscape":"符合演出的環境及物理聲音","music":"N/A"}}}},"cleanup":{"prompts":{"prompt_file":{"template":"cleanup_alpha","values":{"preserve":"需保持的身份、風格、實體裝備及關係","effects":"移除實際殘留的效果並保留角色細節"}}}}}}}
 ```
 
-video_i2v 的 values 為 description/soundscape/music；refine 為 preserve/effects；pose 為 target/preserve/background，必須填齊，不保留未替換變數。模型需要其他格式時可提供 `{"text":"完整實際提示詞"}`。這是內容入口，不代替動作類型、環境與效果的判斷，也不自動改 CFG 或其他工作流設定。需調整已產生候選的階段，使用 configure 並給新 output/job；修正失敗影格使用 repair。
+video_i2v 的 values 為 description/soundscape/music；cleanup_alpha 為 preserve/effects；pose 為 target/preserve/background，必須填齊，不保留未替換變數。模型需要其他格式時可提供 `{"text":"完整實際提示詞"}`。這是內容入口，不代替動作類型、環境與效果的判斷，也不自動改 CFG 或其他工作流設定。需調整已產生候選的階段，使用 configure 並給新 output/job；修正失敗影格使用 repair。
 
 鏡頭補償使用 `python scripts/execution_plan.py --plan work/execution.json enable-camera --task TASK --regions-file work/regions.json`，由程式建立 selection → camera_alignment → finish 的引用與審查接點。只用於地面來源，須在 finish 執行前啟用，不手改階段陣列。
 
@@ -77,7 +87,7 @@ video_i2v 的 values 為 description/soundscape/music；refine 為 preserve/effe
 
 `from` 是 `task.stage`，`key` 是結果欄位路徑，陣列索引使用數字。只讀取已完成階段，不自行搜尋相似檔案。正式 operation：`camera_alignment`、`pose_reference`、`image`、`geometry`、`video`、`source`、`segment`、`jump_segment`、`interval_cleanup`、`selection`、`jump_selection`、`finish`、`jump_finish`、`corrections`、`frames`、`package`。這些介面串接既有功能，前後段模組不讀取角色計畫；協調層透過明確輸出同步角色索引。
 
-一般資料流為姿態 → 共用尺度及版面 → 動作影片 → 來源概覽 → segment 選段與檢查 → cleanup 全區間必要清理、去特效及去背與檢查 → selection 選幀與檢查 → finish 裁切、拼表及 GIF 與檢查 → 打包。Idle 完成後擷取已選的完整來源畫布作後續輸入；不使用裁切後的小格。跳躍走同一流程，先確認離地、頂點與接地前的來源幀，清理完整空中區間後才分別自適應選幀。兩段共用腰部定位、共同裁切及同一張頂點影格。空中動作引用已保存的空中基準。
+一般資料流為姿態 → 共用尺度及版面 → 動作影片 → 來源概覽 → segment 選段與檢查 → cleanup 全區間必要清理、去特效及去背與檢查 → selection 選幀與檢查 → finish 裁切、拼表及 GIF 與檢查 → 打包。Idle 完成後擷取已選的完整來源畫布作後續輸入；不使用裁切後的小格。跳躍走同一流程，先確認上升起點、上升末幀、下落首幀與下落末幀，清理完整空中區間後才分別自適應選幀。兩段共用腰部定位與裁切。空中動作引用已保存的空中基準。
 
 `segment.args` 設定原始選段的 `motion_type`、`start`、`end`、`scale`、`foreground`；省略首尾時自動提出完整區間。segment 的 effects 審查保存 effects_present 與 refine_required。`cleanup`（operation=`interval_cleanup`）接收 segment_file、圖片／去背工作流、必要提示詞與上述審查布林值，逐格處理整個區間；保存原始幀號、PTS、共同畫布、尺度及每張清理圖的雜湊到 interval_file。缺格、檔案改變或來源不符時拒絕選幀。`selection.args` 從 cleanup 引用 `interval_file`，設定 `count`、`quality`、`seconds` 等取樣參數，不再變更已確認區間。需鎖定人工選擇時，填入遞增唯一的 `indices` 與對應 `frame_durations_ms`，不寫 Python 重組取樣。`hold_end_pose` 的明確索引須包含區間首尾。
 
@@ -96,7 +106,7 @@ python scripts/execution_plan.py --plan work/execution.json status
 
 工具回報背景程序時，只等待該程序；每次等待至工具允許且不超過 60 秒的上限，沒有新狀態就續等。不要每幾秒發出新查詢，也不要反覆讀完整日誌、JSON 或文件。以精簡完成／檢查／錯誤摘要決定下一步。中斷時沿用相同計畫與 job，不能因沒有即時畫面而重建任務。
 
-Python 的 generate.wait_for_result 是影片及影像工作流共用的阻塞等待入口：同一次呼叫內處理 WebSocket 完成事件、遺漏事件的 history 補查、斷線後 history 輪詢及暫時連線錯誤；只有完成、工作流執行錯誤或逾時才返回，不印輪詢進度。history 補查間隔為連線正常時 60 秒、無 WebSocket 時 15 秒，均由 Python 計時；完成事件可立即提早結束等待。job.json 的 wait 保存實際查詢數、事件數、傳輸方式與逾時資料；逾時不取消或重新提交原 prompt_id，同 job 可接續。這些數字是本機傳輸策略，不是 Codex 應查詢 ComfyUI 的頻率。
+影片生成與逐幀清理以 WebSocket 等完成通知。新任務第一次補查 history 使用工作目錄 `.local/comfyui-timings.sqlite3` 中同類任務成功執行的最短實測耗時。只有更短的耗時才會更新紀錄。沒有紀錄時以 60 秒開始，之後每 60 秒補查。相同 job 接續時立即查一次；逾時仍保存原 prompt_id。ComfyUI 實際耗時從取得結果的 history 時間戳計算，不另外發查詢。清理按伺服器、工作流及輸入尺寸分組；影片另以目標 MP 或寬高、輸入尺寸、幀數、FPS 及參考圖數分組。短逾時會提早首次補查。
 
 執行工具可能將仍在運作的 Python 轉成背景程序，這不是 Python 要求 Codex 輪詢 ComfyUI。只使用工具提供的程序完成等待或完成通知接收結果；工具必須分段等待時，指定同一 session_id 並使用可用的長等待，外層 cell_id 則只接收同一 cell。這層工具限制不能由 Skill 的 Python 強制消除，也不代表需要再次呼叫 run、查佇列或掃描檔案。進度訊息只說明新結果、阻礙或下一個檢查目的，不反覆報告仍在等待。
 
@@ -128,7 +138,7 @@ segment 審查的 values 保存 effects_present 與 refine_required 布林值，
 
 必須實際對照來源、對應姿態及先前合格成品檢查身體尺度；頭髮、武器、倒地後的寬高框不等於身高。相同縮回倍率只保證座標換算，不保證生成模型未改變身體比例。不得以檔案存在、Alpha 範圍或固定文字代替此項視覺結論。
 
-檢查 JSON 的 `items` 必須與 request 的 `required_items` 完全相符，每項具 `status`（`pass`／`fail`／`pending`）、具體 `reason`、實際已檢視檔案的 `evidence` 路徑。必要項目不可 `n/a`。選幀檢查另存實際 `values.effects_present` 布林值，不能只由動作名稱或生成意圖推測。範例僅示意單個項目結構，須填全 request 要求：
+檢查 JSON 的 `items` 必須與 request 的 `required_items` 完全相符，每項具 `status`（`pass`／`fail`／`pending`）、具體 `reason`、實際已檢視檔案的 `evidence` 路徑。必要項目不可 `n/a`。清理階段的 prompt_file 必須要求真正的透明背景，按選段審查補上必要的清理指示。選幀檢查另存實際 `values.effects_present` 布林值，不能只由動作名稱或生成意圖推測。範例僅示意單個項目結構，須填全 request 要求：
 
 ```json
 {"items":{"effects":{"status":"pass","reason":"依選中來源觀察到的具體結果填寫","evidence":"絕對路徑/selection.png"}},"values":{"effects_present":false}}
@@ -159,7 +169,7 @@ python scripts/execution_plan.py --plan work/execution.json repair --task TASK -
 
 只重送指定的未通過原始處理輸入，重用其他合格結果；共用程式重建裁切、成品及跳躍兩段，再回到檢查。中斷修正沿用同一 attempt；新修正使用新的 attempt 與具體修正依據。空中腰部匹配有誤時使用既有 `overrides` 資料介面。必要檢查未通過時保留該階段的待修正狀態，修正後重新檢查，通過才接續後續階段。
 
-## 文件接續、追加及交付
+## 文件接續
 
 首次讀入口與 execution，按當前階段讀設定、角色計畫、圖片、提示詞、生成、後段或空中指引；讀過且上下文仍可用時不重讀全文。可登錄讀取雜湊：
 
@@ -171,6 +181,8 @@ python scripts/execution_plan.py --plan work/execution.json documents INSTALL/SK
 
 計畫建立後讀執行指引優先用 `documents PATH --show --section "完整章節標題"`，只輸出該章節並登錄其內容雜湊；再次呼叫未變章節只回 already_read。輸出預算預設 10000 字元，超出會要求縮小範圍且不登錄為已讀，避免工具截斷後繼續重讀。無章節參數才讀全檔。上下文遺失確實需重讀時加 --refresh；不是每輪固定加入。入口與尚無計畫時可直接讀檔，之後沿用已取得內容。
 
+## 成品交付
+
 完成 run 直接回傳 deliveries，含 ZIP 路徑、CRC、封存清單一致性、版本、影格及提示詞數量；`delivery` 命令可重取已保存摘要，不重新打包或列出所有 ZIP 成員。依此摘要及已完成視覺審查交付，僅有具體缺件疑點時才展開相關封存明細。摘要中的 materials 是已登錄素材數，不代表程式已辨識每份素材的語意正確。
 
 package 只收錄本次成果與手動重做所需資料：聊天展示的來源影片、GIF、影格表、來源影片完整拆幀（frames/all，從 0 編號）、最終透明影格與兩份 TXT。生成來源影片時，附實際送入工作流的首幀、尾幀（如有）及額外參考圖；背景統一後使用新圖時，附實際輸入圖，不附原始未使用版本。required_materials 核對這些圖片的登錄與內容雜湊。工作流設定、分析報告、遮罩、Refine 工作紀錄及姿態來源鏈保留在本機，不加入交付。animation.json 與封存清單 JSON 同樣只留在本機，ZIP 不收錄 JSON。
@@ -180,6 +192,8 @@ ZIP 的 ComfyUI-instructions.txt 應依本次實際影片 profile 的 bindings �
 另一份「影格選取說明.txt」逐格列出 PNG 影格表格位與來源幀號，說明格位由左至右再由上至下、來源幀從 0 編號，以及 frames/all 的檔名對照。提供最終播放順序與 FPS，讓使用者可核對程式結果並自行重新選幀。完整逐幀圖片必須來自整支來源影片，不只選定區間或選中的格。
 
 三種動作任務的 selection 預設 seconds=1，不設定 playback_fps。成品的遊戲序列、N FPS、補幀與 GIF 規則集中於 [等時播放序列](spritesheet.md#等時播放序列)。seconds=None 也使用 1 秒；不自動延長至來源長度。
+
+## 追加動作
 
 新增動作先用 `character_plan.py add` 保存需求，再追加新任務；已存在任務的設定與狀態保留：
 

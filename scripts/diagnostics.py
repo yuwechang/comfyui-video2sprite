@@ -11,24 +11,31 @@ def main():
     parser.add_argument('--paths',nargs='+',required=True)
     parser.add_argument('--labels',nargs='+')
     parser.add_argument('--output',required=True)
+    parser.add_argument('--columns',type=int)
     args=parser.parse_args()
     if args.labels and len(args.labels)!=len(args.paths):parser.error('One label per input image required')
     if Path(args.output).exists():parser.error('Use a new diagnostic output path')
-    result=contact(args.paths,args.output,args.labels)
+    result=contact(args.paths,args.output,args.labels,columns=args.columns)
     print(json.dumps({'image':str(Path(args.output).resolve()),'diagnostic_only':True}))
 
 
-def contact(paths, output, labels=None, detail=False):
+def contact(paths, output, labels=None, detail=False, *, columns=None):
     if not paths:
         raise ValueError('Inspection needs images')
-    columns = min(6, len(paths))
-    canvas = Image.new('RGB', (columns*180, ((len(paths)+columns-1)//columns)*280), (100,100,100))
-    draw = ImageDraw.Draw(canvas)
+    if columns is None:
+        columns = min(6, len(paths))
+    if not 1 <= columns <= len(paths):
+        raise ValueError('Columns must be between one and the image count')
     sizes = []
     for path in paths:
         with Image.open(path) as source:
             sizes.append(source.size)
     common_scale = min(174/max(w for w,h in sizes),250/max(h for w,h in sizes))
+    thumbnail_height = 250 if detail else max(1, round(max(h for w,h in sizes)*common_scale))
+    row_height = thumbnail_height + 31
+    rows = (len(paths)+columns-1)//columns
+    canvas = Image.new('RGB', (columns*180, rows*row_height), (100,100,100))
+    draw = ImageDraw.Draw(canvas)
     for i, path in enumerate(paths):
         with Image.open(path) as source:
             image = source.convert('RGBA')
@@ -41,7 +48,7 @@ def contact(paths, output, labels=None, detail=False):
                                max(1,round(image.height*common_scale))),Image.Resampling.LANCZOS))
         panel = Image.new('RGBA', image.size, (110,110,110,255))
         panel.alpha_composite(image)
-        x,y = i%columns*180, i//columns*280
+        x,y = i%columns*180, i//columns*row_height
         canvas.paste(panel.convert('RGB'), (x,y+25))
         draw.text((x+3,y+5), ('detail ' if detail else '')+str(labels[i] if labels else i), fill='white')
     output = Path(output)
