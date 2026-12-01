@@ -8,37 +8,37 @@
 
 ## 1. 角色参考图
 
-从用户提供的角色图和动作需求开始；本例角色基准大小为 256。
+从用户提供的角色图和动作需求开始；本例角色基准大小为 512。
 
 ![角色参考图](../right-facing-kick/character-reference.png)
 
 ## 2. GPT Image 静态站姿
 
-本批示例从上方角色参考图重新制作。行走使用新生成的普通静态站姿；踢击与倒地共用本批新生成的战斗静态站姿。检查朝向、视线和中性照明后使用，没有另外制作 Idle 视频。
+GPT Image 参考原有的普通站姿，重新绘制朝右 90° 的全身正侧视图。
 
 ![GPT Image 静态站姿](standing-pose.png)
 
 ## 3. Python 准备视频输入图
 
-Python 将透明角色合成到固定灰墙和地面，保持角色比例并预留左右和上方表演空间。两种姿态共用场地：脚底到下边缘及墙地交界的位置固定。本次三个来源均使用单张首帧，没有尾帧。
+Python 将透明站姿合成到 3200×2160 的画布。原地行走使用中线。蓝色虚线标记站位，黄色横线标记上方空间、墙地交界与脚底线。标线仅供说明，ComfyUI 使用无标线的首帧。
 
-![Python 准备视频输入图](video-input.png)
+![Stage layout guide](stage-layout-guide.png)
 
 ## 4. ComfyUI 来源视频
 
-根据实际输入图和动作提示词生成来源视频。点击图片播放 MP4。
+FastVideo FastH3 I2V 使用单张首帧，设置 2 MP、约 3 秒。实际输出 1760×1184、24 fps，共 73 帧。点击图片打开 MP4。
 
-https://github.com/user-attachments/assets/6606ee8f-ec1b-42b9-b4e5-ce4ab4730c6a
+[![MP4](source-poster.png)](source-compatible.mp4)
 
 ## 5. 遮罩分析与完整动作选段
 
-拆出来源视频的全部帧，用原始角色遮罩辨识完整动作区间。青框为本次区间；这一步尚未选择成品帧。
+用 BiRefNet GrowMask 0 分析 73 帧，找到第 38–67 帧的完整循环。青框标出区间，第 68 帧是闭合参考。
 
 ![遮罩分析与完整动作选段](analysis-selection.png)
 
 ## 6. 整个区间的必要清理与去背
 
-对选定区间的全部 33 帧做必要清理、去特效和去背。每组依次为来源、必要清理后、透明结果；保留共同画布、比例和实际位移。先完成本步，再选帧。
+Qwen 对区间内的 30 帧输出透明 PNG，Python 再将原生 Alpha 内缩 1 px。每组依次显示来源、Qwen 透明结果和内缩结果。
 
 ![整个区间的必要清理与去背](frame-processing.png)
 

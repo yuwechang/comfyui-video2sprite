@@ -8,37 +8,37 @@ Select a complete walking cycle with alternating steps and a natural seam. Repea
 
 ## 1. Character reference
 
-Start with the uploaded character and requested movement. This example uses a base character size of 256.
+Start with the uploaded character and requested movement. This example uses a base character size of 512.
 
 ![Character reference](../right-facing-kick/character-reference.png)
 
 ## 2. Static starting pose from GPT Image
 
-These examples were regenerated from the character reference above. Walking uses a newly generated normal static stance; kick and knockdown share the newly generated combat stance from this batch. Facing, gaze and neutral lighting are checked before use. No extra idle video is generated.
+GPT Image redraws the previous normal stance as a full-body, 90° right-facing side view.
 
 ![Static starting pose from GPT Image](standing-pose.png)
 
 ## 3. Video input prepared by Python
 
-Python composites the transparent character onto a fixed gray wall and floor, preserves proportions and leaves room above and to the sides. Both stances share the same ground margin and wall–floor boundary. All three source videos use one starting frame, without an end frame.
+Python places the transparent pose on a 3200×2160 stage. Walking in place uses the center anchor. Blue dashes mark the three possible positions. Yellow lines mark overhead space, the wall–floor boundary, and the sole line. ComfyUI uses an unmarked first frame.
 
-![Video input prepared by Python](video-input.png)
+![Stage layout guide](stage-layout-guide.png)
 
 ## 4. Source video from ComfyUI
 
-Generate the source video from the actual input image and action prompt. Click the image to play the MP4.
+FastVideo FastH3 I2V uses one starting frame at a target of 2 MP and about three seconds. The actual video is 1760×1184 at 24 fps, with 73 frames. Select the image to open the MP4.
 
-https://github.com/user-attachments/assets/6606ee8f-ec1b-42b9-b4e5-ce4ab4730c6a
+[![MP4](source-poster.png)](source-compatible.mp4)
 
 ## 5. Mask analysis and complete motion interval
 
-Extract every source frame and use raw character masks to locate the complete action interval. Cyan marks this interval; delivery frames have not been sampled yet.
+BiRefNet with GrowMask 0 analyzes all 73 source frames and finds the complete cycle at frames 38–67. Cyan outlines mark the interval. Frame 68 serves as the closure reference.
 
 ![Mask analysis and complete motion interval](analysis-selection.png)
 
 ## 6. Cleanup and background removal for every interval frame
 
-Process all 33 frames in the chosen interval: source, necessary cleanup/effect removal, then transparent result. Preserve the common source canvas, proportions and real displacement. This happens before adaptive sampling.
+Qwen outputs transparent PNGs for all 30 frames. Python erodes their native alpha by 1 px. Each group shows the source, Qwen alpha output, and the eroded result.
 
 ![Cleanup and background removal for every interval frame](frame-processing.png)
 

@@ -8,37 +8,37 @@ Start in a combat guard, kick and recover fully. Play once and return to the sta
 
 ## 1. Character reference
 
-Start with the uploaded character and requested movement. This example uses a base character size of 256.
+Start with the uploaded character and requested movement. This example uses a base character size of 512.
 
 ![Character reference](character-reference.png)
 
 ## 2. Static starting pose from GPT Image
 
-These examples were regenerated from the character reference above. Walking uses a newly generated normal static stance; kick and knockdown share the newly generated combat stance from this batch. Facing, gaze and neutral lighting are checked before use. No extra idle video is generated.
+This example reuses the approved GPT Image combat stance.
 
 ![Static starting pose from GPT Image](combat-stance.png)
 
 ## 3. Video input prepared by Python
 
-Python composites the transparent character onto a fixed gray wall and floor, preserves proportions and leaves room above and to the sides. Both stances share the same ground margin and wall–floor boundary. All three source videos use one starting frame, without an end frame.
+Python composites the transparent stance onto a 3200×2160 stage. The left anchor leaves room for the knee lift and kick to the right. The guide lines are for illustration.
 
-![Video input prepared by Python](video-input.png)
+![Stage layout guide](stage-layout-guide.png)
 
 ## 4. Source video from ComfyUI
 
-Generate the source video from the actual input image and action prompt. Click the image to play the MP4.
+FastVideo FastH3 I2V uses one starting image with a 2 MP target and about three seconds of video. Actual output is 1760×1184, 24 fps, and 73 frames. Select the poster to open the MP4.
 
-https://github.com/user-attachments/assets/040f102c-2239-4393-8beb-d85bf187995d
+[![MP4](source-poster.png)](source-compatible.mp4)
 
 ## 5. Mask analysis and complete motion interval
 
-Extract every source frame and use raw character masks to locate the complete action interval. Cyan marks this interval; delivery frames have not been sampled yet.
+BiRefNet with GrowMask 0 analyzes all 73 frames and selects frames 14–56, from preparation through return to guard.
 
 ![Mask analysis and complete motion interval](analysis-selection.png)
 
 ## 6. Cleanup and background removal for every interval frame
 
-Process all 44 frames in the chosen interval: source, necessary cleanup/effect removal, then transparent result. Preserve the common source canvas, proportions and real displacement. This happens before adaptive sampling.
+Qwen outputs transparent PNGs for all 43 frames. Python erodes the native alpha by 1 px. Each group shows the input, Qwen cleanup, and eroded alpha.
 
 ![Cleanup and background removal for every interval frame](frame-processing.png)
 
@@ -56,4 +56,4 @@ Arrange the transparent frames into a sprite sheet and generate a GIF to check t
 
 ![Final sprite sheet](spritesheet.png)
 
-Result: 9 source-derived images, 15 equal-duration playback slots, 15 FPS and one second per animation. Repeated frame references encode holds; the GIF uses the same playback sequence.
+Result: 11 source-derived images, 22 equal-duration playback slots, 22 FPS, one second.

@@ -8,43 +8,43 @@ Keep the hit, loss of balance, fall and final lying pose. Play once and hold the
 
 ## 1. Character reference
 
-Start with the uploaded character and requested movement. This example uses a base character size of 256.
+This example starts from the character reference and uses a base size of 512.
 
 ![Character reference](../right-facing-kick/character-reference.png)
 
 ## 2. Static starting pose from GPT Image
 
-These examples were regenerated from the character reference above. Walking uses a newly generated normal static stance; kick and knockdown share the newly generated combat stance from this batch. Facing, gaze and neutral lighting are checked before use. No extra idle video is generated.
+This example reuses the approved GPT Image combat stance from the kick example.
 
 ![Static starting pose from GPT Image](../right-facing-kick/combat-stance.png)
 
 ## 3. Video input prepared by Python
 
-Python composites the transparent character onto a fixed gray wall and floor, preserves proportions and leaves room above and to the sides. Both stances share the same ground margin and wall–floor boundary. All three source videos use one starting frame, without an end frame.
+Python composites the transparent stance into a 3200×2160 first frame. The right starting position leaves room on the left for the fall and ponytail. The guide lines are for illustration.
 
-![Video input prepared by Python](video-input.png)
+![Video input prepared by Python](stage-layout-guide.png)
 
 ## 4. Source video from ComfyUI
 
-Generate the source video from the actual input image and action prompt. Click the image to play the MP4.
+FastVideo FastH3 I2V keeps the model attention backend and bypasses block sparse attention. The 2 MP, three-second target produces 73 frames at 1760×1184 and 24 fps. The gray stage changes into a studio, and landing dust does not obscure the ponytail. Select the poster to open the MP4.
 
-https://github.com/user-attachments/assets/1dc7d5c2-4411-4c72-a00c-ab94e22afec6
+[![MP4](source-poster.png)](source-compatible.mp4)
 
 ## 5. Mask analysis and complete motion interval
 
-Extract every source frame and use raw character masks to locate the complete action interval. Cyan marks this interval; delivery frames have not been sampled yet.
+BiRefNet analyzes all 73 frames with GrowMask 0 and selects source frames 1–44, covering guard, loss of balance, descent, landing, and the final pose.
 
 ![Mask analysis and complete motion interval](analysis-selection.png)
 
 ## 6. Cleanup and background removal for every interval frame
 
-Process all 40 frames in the chosen interval: source, necessary cleanup/effect removal, then transparent result. Preserve the common source canvas, proportions and real displacement. This happens before adaptive sampling.
+Qwen removes the background and floor reflections from all 44 frames. Python erodes the resulting alpha by 1 px. Each group shows the input, Qwen cleanup, and eroded alpha.
 
 ![Cleanup and background removal for every interval frame](frame-processing.png)
 
 ## 7. Adaptive sampling from cleaned frames
 
-Adaptive sampling and transition supplementation use the cleaned transparent character frames. Labels are original source frame IDs. Each motion type retains its loop seam, return pose or held ending. Assembly reuses these cleaned images without another image workflow.
+Adaptive sampling uses the transparent frames and preserves the descent on the original canvas and the final supine pose. The labels are original source frame numbers.
 
 ![Adaptive sampling from cleaned frames](cleaned-selection.png)
 
@@ -56,4 +56,4 @@ Arrange the transparent frames into a sprite sheet and generate a GIF to check t
 
 ![Final sprite sheet](spritesheet.png)
 
-Result: 16 source-derived images, 40 equal-duration playback slots, 40 FPS and one second per animation. Repeated frame references encode holds; the GIF uses the same playback sequence.
+Result: 11 sprite frames, 24 equal-duration playback slots, 24 FPS, one second.
