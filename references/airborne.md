@@ -41,9 +41,9 @@ Codex 在切點原始畫布上指定一次 `waist_roi=[x0,y0,x1,y1]`，範圍以
 
 ## 空中追加動作
 
-前段以保存的完整空中參考圖為影片輸入，維持其畫布尺寸及角色尺度。依所選動作類型描述空中起收姿態與節奏；不自動加入地面起跳、接地或地面 Idle。需要返回起始時，回到同一空中基準。後段與地面共用依動作類型選幀及時間分配的規則，不因非等距選幀而自動縮短來源停留。
+前段以保存的完整空中參考圖為影片輸入，維持其畫布尺寸及角色尺度。依所選動作類型描述空中起收姿態與節奏；不自動加入地面起跳、接地或地面 Idle。需要返回起始時，回到同一空中基準。後段依[共同選幀與等時播放規則](spritesheet.md#等時播放序列)處理。
 
-一般空中動作由正式計畫建立 segment → cleanup → selection → finish；finish.reference_profile 引用已保存的 airborne_reference。選段與清理、取樣參數使用 request 分別設定，不直接重跑 airborne_pipeline action 來略過全區間清理。
+一般空中動作由正式計畫建立 segment → cleanup → selection → finish；finish.reference_profile 引用已保存的 airborne_reference。選段與清理、取樣參數使用 request 分別設定。
 
 未指定 `--scale` 時沿用 profile 的倍率；明確指定才覆寫。來源畫布尺寸須與 profile 一致。此入口不根據動作描述或名稱分流，也不自行建立地面過渡。跳躍流程與追加空中動作使用相同腰部定位及影格整理程式。
 
@@ -63,4 +63,4 @@ Codex 在切點原始畫布上指定一次 `waist_roi=[x0,y0,x1,y1]`，範圍以
 
 Refine 後對照無特效成品、來源及定位結果，檢查姿勢、腰部位置與角色細節。來源缺少所需結束姿態時，回報來源品質問題。交付來源影片、無特效 GIF、影格表與素材包。跳躍的上升與下落各有 GIF、影格表及對應素材包。GIF 均無限重播。
 
-用共用打包腳本分別打包各段，每段 manifest 的 animations 使用 clean。依[交付清單](execution.md#成品交付)收錄來源影片、完整來源逐幀圖片、生成用輸入圖、ComfyUI 操作 TXT、影格選取說明 TXT 與成品。空中 profile、定位報告、Refine／修正提示詞及 jump.json 保留本機，不加入 ZIP。本機 animation.json 保留錨點、空中定位與播放資料；ZIP 不收錄 JSON，播放與選幀資訊寫入 TXT。
+用共用打包腳本分別打包各段，每段打包清單以 animation 指向該段的成品描述檔。依[交付清單](execution.md#成品交付)收錄來源影片、完整來源逐幀圖片、生成用輸入圖、ComfyUI 操作 TXT、影格選取說明 TXT 與成品。空中 profile、定位報告、Refine／修正提示詞及 jump.json 保留本機，不加入 ZIP。本機 animation.json 保留錨點、空中定位與播放資料；ZIP 不收錄 JSON，播放與選幀資訊寫入 TXT。

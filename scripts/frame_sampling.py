@@ -4,7 +4,7 @@ from PIL import ImageChops, ImageStat
 from source_clock import (FrameClock, QUANTUM_MS, allocate_ticks,
                           total_ticks, y_weights)
 
-PROFILES = {'compact': .75, 'balanced': .60, 'smooth': .45}
+POSE_CHANGE_THRESHOLD = .75
 
 
 class AdaptiveScorer:
@@ -174,10 +174,8 @@ def adaptive_rhythm(scorer, times, exposures, tolerance, *, anchors=(), cycle=No
 
 
 def sample_video(video, start, end, motion_type,
-                 seconds=None, quality='compact',foreground=None,
+                 seconds=None, foreground=None,
                  *, pose_only=False):
-    if quality not in PROFILES:
-        raise ValueError('Unknown sampling quality')
     if motion_type not in ('loop', 'return_to_start', 'hold_end_pose'):
         raise ValueError('Unknown motion type')
     seconds = 1 if seconds is None else seconds
@@ -215,7 +213,7 @@ def sample_video(video, start, end, motion_type,
             active = [images[i] for i in effective]
             selected, selection = adaptive_rhythm(
                 AdaptiveScorer([*active, active[0]]), times, durations[:size],
-                PROFILES[quality], cycle=sum(durations[:size]))
+                POSE_CHANGE_THRESHOLD, cycle=sum(durations[:size]))
             if len(selected) < 2:
                 raise ValueError('No distinct moving pose found in the loop; review the source interval')
             selection['source_endpoint'] = check['endpoint_exclusion']
@@ -231,7 +229,7 @@ def sample_video(video, start, end, motion_type,
         indices,playback=from_sequence(sequence,seconds)
         playback['playback'].update(source_phase_offset=chosen['phase'],count_basis=selection['method'])
         selection['indices']=[i-start for i in indices]
-        return indices,dict(strategy='circular_equal_clock',quality=quality,selection=selection,
+        return indices,dict(strategy='circular_equal_clock',selection=selection,
             timing_assignment=dict(method=selection['method'],phase_origin_offset=chosen['phase'],
                 clock_mode=selection['clock_mode'],endpoint_exclusion=selection['endpoint_exclusion'],
                 error_scope=selection.get('error_scope','adaptive_selection'),
@@ -242,17 +240,17 @@ def sample_video(video, start, end, motion_type,
     selected, selection = adaptive_rhythm(
         AdaptiveScorer(images), [float(clock.center(i)) for i in range(start,end+1)],
         [float(clock.boundary(i+1)-clock.boundary(i)) for i in range(start,end+1)],
-        PROFILES[quality], anchors=anchors)
+        POSE_CHANGE_THRESHOLD, anchors=anchors)
     selection['span_supplements'] = [start+i for i in selection['span_supplements']]
     selection['extent_anchors'] = anchors
     indices = [start+i for i in selected]
     if pose_only:
-        return indices, dict(strategy='local_novelty', quality=quality,
+        return indices, dict(strategy='local_novelty',
                              analysis_frames=len(images), selection=selection,
                              review_required=True,
                              source_timestamps_seconds=[float(clock.boundary(i)) for i in indices])
     weights,timing_assignment=pose_timing(images,indices,clock,start,end)
-    report=dict(strategy='local_novelty',quality=quality,analysis_frames=len(images),
+    report=dict(strategy='local_novelty',analysis_frames=len(images),
                 analysis_size=list(images[0].size),selection=selection,
                 review_required=True,timing_assignment=timing_assignment)
     from equal_playback import build

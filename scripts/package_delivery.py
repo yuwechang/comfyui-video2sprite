@@ -1,7 +1,7 @@
 """Bundle explicit production assets, source frames and final animation into a ZIP.
 
 Manifest JSON: {"video": "source.mp4",
-"animations": {"clean": "clean/animation.json"},
+"animation": "result/animation.json",
 "files": {"input/reference.png": "character.png", "prompts/video.txt": "prompt.txt"}}.
 Relative input paths resolve from the local manifest directory. Animation paths
 resolve from their report directory. JSON reports and archive inventory stay local.
@@ -10,7 +10,6 @@ Source frames are numbered from zero; the delivered TXT maps sheet cells to them
 import argparse
 import json
 import os
-import posixpath
 from pathlib import Path, PurePosixPath
 import subprocess
 import tempfile
@@ -49,27 +48,6 @@ def selected_indices(report):
     if report['frames'] != len(indices):
         raise ValueError('Selected frame count does not match animation report')
     return indices
-
-
-def animation_assets(animation, report, result_dir, frame_dir):
-    """Use the same portable stage exporter for raw and named clean deliveries."""
-    assets = {result_dir + '/spritesheet.png': source_file(report['sheet'], animation.parent),
-              result_dir + '/preview.gif': source_file(report['preview'], animation.parent)}
-    # Export the engine-facing result, not workflow and analysis job records.
-    fields=('frames','sample_indices','cell_width','cell_height','columns','rows',
-            'frame_durations_ms','duration_ms','playback','motion_type','frame_scale',
-            'anchor_px','anchor_type','delivery_scale','effect_variant','requested_seconds')
-    portable={key:report[key] for key in fields if key in report}
-    portable.update(sheet='spritesheet.png',preview='preview.gif')
-    count=len(selected_indices(report))
-    if 'final_frames' in report:
-        if len(report['final_frames'])!=count:raise ValueError('final_frames count does not match selected frames')
-        portable['final_frames']=[]
-        for order,value in enumerate(report['final_frames']):
-            name=f'{frame_dir}/final/{order:03d}.png'
-            assets[name]=source_file(value,animation.parent)
-            portable['final_frames'].append(posixpath.relpath(name,result_dir))
-    return assets, portable
 
 
 def verify_animation(report, base):
@@ -132,59 +110,42 @@ def package(manifest_path, output):
     config = read_json(manifest_path)
     base = manifest_path.parent
     video = source_file(config['video'], base)
-    named_clean = 'animations' in config
-    if named_clean:
-        if 'animation' in config or set(config['animations']) != {'clean'}:
-            raise ValueError('animations must specify clean only')
-        entries = [(name, source_file(config['animations'][name], base),
-                    'variants/' + name, 'frames/' + name)
-                   for name in ('clean',)]
-    else:
-        entries = [(None, source_file(config['animation'], base), 'result', 'frames')]
+    animation = source_file(config['animation'], base)
+    report = read_json(animation)
+    indices = selected_indices(report)
+    required_fields = ['final_frames', 'anchor_px', 'anchor_type', 'delivery_scale']
+    required_fields.append('background_profile' if report.get('image_edit_performed') is False
+                           else 'refinement_prompt')
+    for field in required_fields:
+        if field not in report:
+            raise ValueError(f'Delivery requires {field}')
+    verify_animation(report, animation.parent)
     video_name = 'video/source' + video.suffix.lower()
-    assets, portable_reports, reports = {video_name: video}, {}, {}
-    indices, first = None, None
-    variant_summaries=[]
-    for name, animation, result_dir, frame_dir in entries:
-        report = read_json(animation)
-        current = selected_indices(report)
-        if indices is None:
-            indices, first = current, report
-        if named_clean:
-            if report.get('effect_variant') != name:
-                raise ValueError('Animation effect_variant does not match manifest label')
-            required_fields=['final_frames','anchor_px','anchor_type','delivery_scale']
-            required_fields+=(['background_profile'] if report.get('image_edit_performed') is False else ['refinement_prompt'])
-            for field in required_fields:
-                if field not in report:
-                    raise ValueError(f'Clean delivery requires {field}')
-            verify_animation(report, animation.parent)
-        stage_assets, portable = animation_assets(animation, report, result_dir, frame_dir)
-        assets.update(stage_assets)
-        portable_reports[result_dir + '/animation.json'] = portable
-        reports[name] = str(animation)
-        variant_summaries.append({'name':name or 'single','frames':len(current),
-            'sheet':result_dir+'/spritesheet.png','preview':result_dir+'/preview.gif',
-            'final_frames':len(report.get('final_frames',[]))})
-    selection_lines=['影格表 PNG 選幀對照', '來源影格從 0 編號，對應 frames/all/frame_000000.png。',
-                     '影格表從左至右、由上至下排列；格位從 1 編號。', '']
-    for path,report in portable_reports.items():
-        selection_lines.append('影格表：'+posixpath.dirname(path)+'/spritesheet.png')
-        for slot,index in enumerate(report['sample_indices'],1):
-            selection_lines.append(f'第 {slot} 格 → 來源第 {index} 幀（frames/all/frame_{index:06d}.png）')
-        playback=report.get('playback')
-        if playback:
-            selection_lines.append('播放來源幀順序：'+', '.join(str(report['sample_indices'][i]) for i in playback['sequence']))
-            selection_lines.append(f"播放 FPS：{playback['fps']}；每輪秒數：{playback['seconds']}")
-        selection_lines.append('')
+    assets = {
+        video_name: video,
+        'result/spritesheet.png': source_file(report['sheet'], animation.parent),
+        'result/preview.gif': source_file(report['preview'], animation.parent),
+    }
+    for order, path in enumerate(report['final_frames']):
+        assets[f'frames/final/{order:03d}.png'] = source_file(path, animation.parent)
+    selection_lines = ['影格表 PNG 選幀對照', '來源影格從 0 編號，對應 frames/all/frame_000000.png。',
+                       '影格表從左至右、由上至下排列；格位從 1 編號。', '',
+                       '影格表：result/spritesheet.png']
+    for slot, index in enumerate(indices, 1):
+        selection_lines.append(f'第 {slot} 格 → 來源第 {index} 幀（frames/all/frame_{index:06d}.png）')
+    playback = report.get('playback')
+    if playback:
+        sequence = ', '.join(str(indices[i]) for i in playback['sequence'])
+        selection_lines.append('播放來源幀順序：' + sequence)
+        selection_lines.append(f"播放 FPS：{playback['fps']}；每輪秒數：{playback['seconds']}")
+    selection_lines.append('')
     selection_name='影格選取說明.txt'
     reserved = {selection_name}
     for name, value in config.get('files', {}).items():
         name = archive_name(name)
         if PurePosixPath(name).suffix.lower()=='.json':
             raise ValueError('JSON is local processing data, not a delivery asset')
-        if (name in assets or name in reserved or name.startswith('frames/') or
-                name.startswith('variants/')):
+        if (name in assets or name in reserved or name.startswith('frames/')):
             raise ValueError(f'Reserved or duplicate archive path: {name}')
         assets[name] = source_file(value, base)
     names = list(assets) + list(reserved)
@@ -219,10 +180,7 @@ def package(manifest_path, output):
                      'all_frames': {'directory': 'frames/all', 'count': len(paths)},
                      'selected_frames': selected, 'frame_index_origin': 0,
                      'selected_frame_stage': 'original source frames before scaling and crop'}
-        if named_clean:
-            inventory.update(animations=reports, display_order=['clean'])
-        else:
-            inventory['animation'] = reports[None]
+        inventory['animation'] = str(animation)
         pending = folder / 'delivery.zip'
         with zipfile.ZipFile(pending, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
             for name, source in assets.items():
@@ -246,7 +204,8 @@ def package(manifest_path, output):
     return {'zip': str(output), 'bytes': output.stat().st_size, 'files': file_count,
             'local_manifest':str(inventory_path),
             'all_frames': len(paths), 'selected_frames': len(indices), 'verified': True,
-            'verification':{'crc':'pass','inventory':'pass','variants':variant_summaries,
+            'verification':{'crc':'pass','inventory':'pass','animation':{'frames':len(indices),'sheet':'result/spritesheet.png',
+                             'preview':'result/preview.gif','final_frames':len(report['final_frames'])},
                 'materials':sum(n.startswith('materials/') for n in names),
                 'prompts':sum(n.endswith('.txt') for n in names),
                 'required_material_roles':len(config.get('required_materials',{}))}}
@@ -255,7 +214,7 @@ def package(manifest_path, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--manifest', required=True,
-                        help='JSON with video, animations (clean) or animation, and explicit files mapping')
+                        help='JSON with video, animation, and explicit files mapping')
     parser.add_argument('--output', required=True)
     args = parser.parse_args()
     try:

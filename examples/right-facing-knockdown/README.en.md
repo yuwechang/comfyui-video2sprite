@@ -56,4 +56,4 @@ Arrange the transparent frames into a sprite sheet and generate a GIF to check t
 
 ![Final sprite sheet](spritesheet.png)
 
-Result: 11 sprite frames, 24 equal-duration playback slots, 24 FPS, one second.
+Result: 11 sprite frames, 44 equal-duration playback slots, 44 FPS, one second.

@@ -12,7 +12,7 @@
 
 ## 首次開始
 
-上傳角色圖並直接描述動作即可開始，例如「將上傳的角色參考圖，用 comfyui-video2sprite 的技能做出踢擊的動作。」首次只確認尚未提供的角色基準邊長（128／256／512 或自訂）。這是成品尺度，與影片解析度及裁切格子大小分開。使用者交由 Codex 決定時採 256。
+上傳角色圖並直接描述動作即可開始，例如「將上傳的角色參考圖，用 comfyui-video2sprite 的技能做出踢擊的動作。」只有尚未提供基準時才確認角色基準邊長（128／256／512 或自訂）。這是成品尺度，與影片解析度及裁切格子大小分開。使用者交由 Codex 決定時採 256。
 
 Codex 依動作的起始與回復姿態選擇站姿首幀。一般移動、休息等採一般站姿，預設為朝右 90 度正側面。踢擊、出拳與從防守架勢發動的動作採戰鬥站姿，預設如角色參考中的朝右斜側防守姿勢，保留可辨識的軀幹角度與站姿。明確指定的姿態優先。只有缺少資訊會實質影響成品時才補問。
 
@@ -20,10 +20,10 @@ Codex 依動作的起始與回復姿態選擇站姿首幀。一般移動、休�
 
 ## 保存與執行
 
-使用 `scripts/character_plan.py`，在使用者工作資料夾執行；此腳本只保存計畫，不提交 ComfyUI。每個工作資料夾只保存一個角色：
+使用 `scripts/character_plan.py`，在使用者工作資料夾執行；此腳本只保存計畫，不提交 ComfyUI。每個工作資料夾只保存一個角色。以下以 256 基準的側踢為例，只建立所需的戰鬥站姿：
 
 ```text
-python scripts/character_plan.py init --reference character.png --stances normal combat --side 256
+python scripts/character_plan.py init --reference character.png --stances combat --side 256
 python scripts/character_plan.py show
 ```
 
@@ -31,15 +31,15 @@ python scripts/character_plan.py show
 
 初始化後依 [執行計畫與資料流](execution.md)建立 execution JSON，填入必要資料，使用同一個正式迴圈完成所有動畫。`character_plan.py` 保存需求與依賴，執行計畫保存各階段資料、素材與檢查並同步角色索引；不要為每個動作另寫腳本或手動重建產物清單。
 
-先準備所需站姿並確認共用尺度。預設 stage 將透明角色放入 Python 固定牆地，腳底到下緣及交界相對高度是共用場地距離，不隨角色尺寸或姿勢重新決定；左右、上方演出空間另行調整。地面動作使用該站姿的完整畫布首幀；空中動作使用對應空中基準。保持原畫布、尺度與站位，不將後段裁切小格當成前段輸入。細微 Idle 自動選段不明確時，檢視已有來源概覽，在 selection args 填入實際完整週期，不誇大動作或將靜止片段當成功。
+先準備所需站姿並確認共用尺度。預設 stage 將透明角色放入 Python 固定牆地，腳底到下緣及交界相對高度是共用場地距離，不隨角色尺寸或姿勢重新決定；左右、上方演出空間另行調整。地面動作使用該站姿的完整畫布首幀；空中動作使用對應空中基準。保持原畫布、尺度與站位，不將後段裁切小格當成前段輸入。細微 Idle 自動選段不明確時，檢視已有來源概覽，在 segment.args 設定完整週期的首尾幀，清理使用同一區間，不誇大動作或將靜止片段當成功。
 
-`depends_on`、`entry_reference`、`pipeline` 與 `vertical_alignment` 是分流依據。`idle`、`walk`、`run` 使用 `loop`，`death` 使用 `hold_end_pose`；定義及取樣見 [後段指引](spritesheet.md)。跳躍與空中處理見 [空中指引](airborne.md)。每階段提示詞保存為獨立檔案並登錄；執行計畫自動同步姿態參考、版面、Idle 影格、空中 profile 及完成產物。
+`depends_on`、`entry_reference`與 `pipeline` 是分流依據。`idle`、`walk`、`run` 使用 `loop`，`death` 使用 `hold_end_pose`；定義及取樣見 [後段指引](spritesheet.md)。跳躍與空中處理見 [空中指引](airborne.md)。每階段提示詞保存為獨立檔案並登錄；執行計畫自動同步姿態參考、版面、空中 profile 及完成產物。
 
 角色計畫中的 completed 只是完成索引，不是品質證明。正式迴圈須通過必要語意檢查與機械檢查、打包後才記錄完成。接續時使用原執行計畫 run，完成任務不重送，不掃描目錄重新蒐集素材。變更同名成品使用新的任務及輸出目錄，不覆寫已交付資料。後段模組只接收影片與明確參數，不讀角色計畫；既有影片直接使用 create-video 入口。
 
 ## 交付與追加動作
 
-每個動作交付單一無特效 PNG、無限重播 GIF、動畫資料及素材 ZIP。交付後直接描述下一個動作，例如「再來我想要產生側踢動作」。
+依[成品交付](execution.md#成品交付)展示來源影片、GIF、影格表與 ZIP；播放及選幀資訊寫入 TXT。交付後直接描述下一個動作，例如「再來我想要產生側踢動作」。
 
 收到動作描述後，沿用同角色已保存的基準邊長，依起始架勢與演出意圖判定一般或戰鬥站姿，使用者明確指定時優先。重用已確認的同姿態首幀，缺少時由執行計畫準備首幀，再生成所要求的動作。依描述判定環境及結束行為，缺少必要空中基準就補建。只有影響輸出的歧義才補問。若未提供動作描述，只請使用者描述動作。
 
@@ -63,8 +63,8 @@ python scripts/character_plan.py add --stances combat --environment air --descri
 
 | 環境 | 起始／起收基準 | 位移與處理 | 計畫路徑 |
 | --- | --- | --- | --- |
-| 地面 `ground` | 對應站姿首幀 | 保留完整演出的垂直位移，使用一般選段、Refine 與拼表流程 | `pipeline=standard`、`entry_reference=prepared_stance`、`vertical_alignment=none` |
-| 空中 `air` | 對應姿態已保存的空中基準 | 只交付空中動作本體；選幀後以腰部做垂直定位，位移由引擎控制 | `pipeline=airborne`、`entry_reference=airborne`、`vertical_alignment=waist` |
+| 地面 `ground` | 對應站姿首幀 | 保留完整演出的垂直位移，使用一般選段、Refine 與拼表流程 | `pipeline=standard`、`entry_reference=prepared_stance` |
+| 空中 `air` | 對應姿態已保存的空中基準 | 只交付空中動作本體；選幀後以腰部做垂直定位，位移由引擎控制 | `pipeline=airborne`、`entry_reference=airborne` |
 
 地面環境指動作的發動與銜接情境，不表示每格都必須接地。動作中即使離地或翻轉，仍保留完整演出與位移，不自行拆成空中片段、不套用腰部高度固定。明確選擇的環境優先於任何文字內容，不能以關鍵字、動作名稱或特定情境清單分流。若使用者的要求互相衝突，釐清衝突，不悄悄改環境。
 

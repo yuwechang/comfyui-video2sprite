@@ -16,7 +16,7 @@
 | 首幀及必要尾幀 | pose-generation.md「沿用已確認的靜態站姿」「提示詞及正式登錄」「無法達到結束姿勢時建立尾幀」 | execution_plan.py prepare-pose／register-pose／prepare-end-pose、pose_reference.py |
 | 角色尺度、站位與演出留白 | image-processing.md「固定牆地場地（預設）」 | prepare_character.py（geometry） |
 | 來源影片 | generation.md「影片輸入與首尾幀」「動作提示詞與時長」「提交與接續」「來源影片驗收」 | workflow_ops.video → generate.py；需要時 keyframe_background.py |
-| 來源範圍與動作區間 | spritesheet.md「動作類型與區間」 | workflow_ops.source／selection → check_video_bounds.py、select_segment.py |
+| 來源範圍與動作區間 | spritesheet.md「動作類型與區間」 | workflow_ops.source／segment → check_video_bounds.py、select_segment.py |
 | 全區間必要清理與去背 | spritesheet.md「全區間清理」 | interval_cleanup.py、finish_animation.py refine_frames、process_image.py |
 | 選幀與等時播放 | spritesheet.md「依動作類型選幀與保留節奏」「等時播放序列」 | frame_sampling.py／loop_sampling.py；最終 equal_playback.py |
 | 定位與成品組裝 | spritesheet.md「成品定位與組裝」、airborne.md「腰部垂直定位」 | finish_animation.py finish_refined；依條件使用 airborne_pipeline.py |
@@ -24,7 +24,7 @@
 | ZIP 與兩份 TXT | 本頁「成品交付」 | execution_plan.py package → material_contract.py、delivery_guide.py、package_delivery.py |
 | 聊天展示 | 本頁「成品交付」 | 來源影片、GIF、PNG、ZIP；需要展示倍率時 display_previews.py |
 
-表中的內部模組由正式計畫呼叫，不由 Codex 另外編排流程。各階段的素材、參數與必要審查透過計畫資料流銜接；測試驗證這些行為，不構成第二套製作流程。
+表中的內部模組由正式計畫呼叫，不由 Codex 另外編排流程。各階段的素材、參數與必要審查透過計畫資料流銜接。
 
 
 
@@ -85,13 +85,12 @@ video_i2v 的 values 為 description/soundscape/music；cleanup_alpha 為 preser
 
 `from` 是 `task.stage`，`key` 是結果欄位路徑，陣列索引使用數字。只讀取已完成階段，不自行搜尋相似檔案。正式 operation：`pose_reference`、`image`、`geometry`、`video`、`source`、`segment`、`jump_segment`、`interval_cleanup`、`selection`、`jump_selection`、`finish`、`jump_finish`、`corrections`、`frames`、`package`。這些介面串接既有功能，前後段模組不讀取角色計畫；協調層透過明確輸出同步角色索引。
 
-一般資料流為姿態 → 共用尺度及版面 → 動作影片 → 來源概覽 → segment 選段與檢查 → cleanup 全區間必要清理、去特效及去背與檢查 → selection 選幀與檢查 → finish 裁切、拼表及 GIF 與檢查 → 打包。Idle 完成後擷取已選的完整來源畫布作後續輸入；不使用裁切後的小格。跳躍走同一流程，先確認上升起點、上升末幀、下落首幀與下落末幀，清理完整空中區間後才分別自適應選幀。兩段共用腰部定位與裁切。空中動作引用已保存的空中基準。
+一般資料流為姿態 → 共用尺度及版面 → 動作影片 → 來源概覽 → segment 選段與檢查 → cleanup 全區間必要清理、去特效及去背與檢查 → selection 選幀與檢查 → finish 裁切、拼表及 GIF 與檢查 → 打包。後續地面動作沿用已確認的站姿首幀。跳躍走同一流程，先確認上升起點、上升末幀、下落首幀與下落末幀，清理完整空中區間後才分別自適應選幀。兩段共用腰部定位與裁切。空中動作引用已保存的空中基準。
 
 跳躍的 finish 一律逐幀對齊腰部 X、Y。原地、向前與向後跳都套用相同規則，上升與下落共用基準，成品格以腰部 X 為水平中心。
 
-`segment.args` 設定原始選段的 `motion_type`、`start`、`end`、`scale`、`foreground`；省略首尾時自動提出完整區間。segment 的 effects 審查保存 effects_present 與 refine_required。`cleanup`（operation=`interval_cleanup`）接收 segment_file、圖片／去背工作流、必要提示詞與上述審查布林值，逐格處理整個區間；保存原始幀號、PTS、共同畫布、尺度及每張清理圖的雜湊到 interval_file。缺格、檔案改變或來源不符時拒絕選幀。`selection.args` 從 cleanup 引用 `interval_file`，設定 `quality`、`seconds` 等取樣參數，不再變更已確認區間。需鎖定人工選擇時，填入遞增唯一的 `indices` 與對應 `frame_durations_ms`，不寫 Python 重組取樣。`hold_end_pose` 的明確索引須包含區間首尾。
+`segment.args` 設定原始選段的 `motion_type`、`start`、`end`、`scale`、`foreground`；省略首尾時自動提出完整區間。segment 的 effects 審查保存 effects_present 與 refine_required。`cleanup`（operation=`interval_cleanup`）接收 segment_file、圖片／去背工作流、必要提示詞與上述審查布林值，逐格處理整個區間；保存原始幀號、PTS、共同畫布、尺度及每張清理圖的雜湊到 interval_file。缺格、檔案改變或來源不符時拒絕選幀。`selection.args` 從 cleanup 引用 `interval_file`，設定成品秒數 `seconds`，不再變更已確認區間。
 
-外部算法已算出 indices、只需展示其原始結果時，可明確設 `source_timing=true` 並省略 frame_durations_ms，由來源 PTS 中點覆蓋分配指定總長，採同一 20ms 量化程式。此入口不重選、不補幀，並記錄 timing_assignment；它是診斷展示的時間基準，不代表已完成節奏層。不能與明確逐格時間混用。
 
 素材在使用或生成時登錄為 role、絕對路徑、內容雜湊、位元組數，包含共用參考、依賴階段實際使用的素材、提示詞及各階段結果。打包直接消費登錄資料與成品報告，不掃描目錄、猜路徑或到最後重新蒐集。
 
@@ -108,7 +107,6 @@ python scripts/execution_plan.py --plan work/execution.json status
 
 影片生成與逐幀清理以 WebSocket 等完成通知。新任務第一次補查 history 使用工作目錄 `.local/comfyui-timings.sqlite3` 中同類任務成功執行的最短實測耗時。只有更短的耗時才會更新紀錄。沒有紀錄時以 60 秒開始，之後每 60 秒補查。相同 job 接續時立即查一次；逾時仍保存原 prompt_id。ComfyUI 實際耗時從取得結果的 history 時間戳計算，不另外發查詢。清理按伺服器、工作流及輸入尺寸分組；影片另以目標 MP 或寬高、輸入尺寸、幀數、FPS 及參考圖數分組。短逾時會提早首次補查。
 
-執行工具可能將仍在運作的 Python 轉成背景程序，這不是 Python 要求 Codex 輪詢 ComfyUI。只使用工具提供的程序完成等待或完成通知接收結果；工具必須分段等待時，指定同一 session_id 並使用可用的長等待，外層 cell_id 則只接收同一 cell。這層工具限制不能由 Skill 的 Python 強制消除，也不代表需要再次呼叫 run、查佇列或掃描檔案。進度訊息只說明新結果、阻礙或下一個檢查目的，不反覆報告仍在等待。
 
 參數不足時，先根據既有資料判斷，準備完整該階段 args JSON，再用正式命令更新：
 
@@ -118,9 +116,9 @@ python scripts/execution_plan.py --plan work/execution.json configure --task TAS
 
 已執行階段變更參數需新的 job／output 目錄；完成階段不直接改寫，建立新的任務／階段。不能把原本失敗輸出當成新設定的結果。
 
-## 檢查接點與版本分流
+## 檢查接點
 
-使用者要求查看未通過或待檢查的選幀結果時，可用 `execution_plan.py --plan PLAN preview-selection --task TASK --stage selection --output diagnostic.gif`。此入口直接以已保存的 selected_frames 與 frame_durations_ms 產生無限重播診斷 GIF，保留選幀資料的共同畫布；正式清理後選幀保持透明，原始診斷入口保持原背景。不重選、不再去背、不改 review 或任務狀態；須說明這是測試結果而非合格成品。它不是每次執行的固定步驟，也不能用假通過的 review 代替診斷展示。
+使用者要求查看待檢查的選幀結果時，可用 `execution_plan.py --plan PLAN preview-selection --task TASK --stage selection --output diagnostic.gif`。預覽使用保存的等時播放序列及共同畫布，並維持原審查狀態。
 
 segment 審查的 values 保存 effects_present 與 refine_required 布林值，判斷範圍為整個選定區間。來源清楚、無需修復時 refine_required=false，cleanup 仍對每一格產生 Alpha；有重疊特效、色彩污染或需修復的模糊時為 true，先 Refine 再計算 Alpha，不套用原遮罩。cleanup 全部影格通過檢查後才選幀，finish 直接組裝清理後的素材。跳躍同樣在 cleanup 完成影像處理。
 
@@ -153,11 +151,11 @@ python scripts/execution_plan.py --plan work/execution.json run
 
 `hold_end_pose` 在 segment 確認單一主要動作區間。起點取主要動作開始前，終點取結束姿勢首次穩定的影格。
 
-一般、空中與跳躍後處理統一輸出單一 clean 版本。effects_present 記錄選中來源的實際狀況；能由 Alpha 排除的效果可直接去背。需要 Refine 時在 cleanup 提供一份包含移除與角色保留要求的 prompt_file，完成後重新計算 Alpha。
+一般與空中動作各輸出一份成品，跳躍的上升與下落各輸出一份。effects_present 記錄選中來源的實際狀況；能由 Alpha 排除的效果可直接去背。需要 Refine 時在 cleanup 提供一份包含移除與角色保留要求的 prompt_file，完成後重新計算 Alpha。
 
 ## 針對未通過影格補救
 
-cleanup 與 finish 都支援下述 repair。cleanup 的 failed_frames 使用 clean 及原始幀號，修正後更新完整 interval_file，通過審查才開始選幀；其餘合格影格不重做。依 [去特效兩關](spritesheet.md)診斷具體殘留與位置，在失敗 review 中填 `failed_frames`，例如 `{"clean":[61]}`。為列出的來源索引準備精準完整提示詞，修正規格檔格式：
+cleanup 與 finish 都支援下述 repair。finish 的 image_profile 與 background_profile 供 repair 使用，正常組裝直接使用已清理影格。追加動作時沿用既有 finish 的 image_profile。cleanup 的 failed_frames 使用 clean 及原始幀號，修正後更新完整 interval_file，通過審查才開始選幀；其餘合格影格不重做。依 [去特效兩關](spritesheet.md)診斷具體殘留與位置，在失敗 review 中填 `failed_frames`，例如 `{"clean":[61]}`。為列出的來源索引準備精準完整提示詞，修正規格檔格式：
 
 ```json
 {"clean":{"61":{"prompt_file":"corrections/61.txt"}}}
@@ -183,7 +181,7 @@ python scripts/execution_plan.py --plan work/execution.json documents INSTALL/SK
 
 ## 成品交付
 
-完成 run 直接回傳 deliveries，含 ZIP 路徑、CRC、封存清單一致性、版本、影格及提示詞數量；`delivery` 命令可重取已保存摘要，不重新打包或列出所有 ZIP 成員。依此摘要及已完成視覺審查交付，僅有具體缺件疑點時才展開相關封存明細。摘要中的 materials 是已登錄素材數，不代表程式已辨識每份素材的語意正確。
+完成 run 直接回傳 deliveries，含 ZIP 路徑、CRC、封存清單一致性、成品驗證（verification.animation）、影格及提示詞數量；`delivery` 命令可重取已保存摘要，不重新打包或列出所有 ZIP 成員。依此摘要及已完成視覺審查交付，僅有具體缺件疑點時才展開相關封存明細。摘要中的 materials 是已登錄素材數，不代表程式已辨識每份素材的語意正確。
 
 package 只收錄本次成果與手動重做所需資料：聊天展示的來源影片、GIF、影格表、來源影片完整拆幀（frames/all，從 0 編號）、最終透明影格與兩份 TXT。生成來源影片時，附實際送入工作流的首幀、尾幀（如有）及額外參考圖；背景統一後使用新圖時，附實際輸入圖，不附原始未使用版本。required_materials 核對這些圖片的登錄與內容雜湊。工作流設定、分析報告、遮罩、Refine 工作紀錄及姿態來源鏈保留在本機，不加入交付。animation.json 與封存清單 JSON 同樣只留在本機，ZIP 不收錄 JSON。
 

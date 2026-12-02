@@ -114,7 +114,6 @@ class Plan:
                 if 'layout' in steps:
                     layout = steps['layout']['result']
                     character['stances'][stance]['preparation'] = layout['metadata_file']
-                    character['stances'][stance]['idle_frame'] = layout['prepared']
                 else:
                     record = steps.get('standing',steps.get('pose',{}))['result']
                     character['stances'][stance]['reference'] = record.get('standing',record.get('file'))
@@ -125,11 +124,6 @@ class Plan:
             task['status'] = ('completed' if state.get('status')=='completed' else
                               'running' if state.get('status')=='running' else
                               'needs_review' if state.get('status') == 'needs_attention' else 'pending')
-            if config.get('is_idle'):
-                if steps.get('layout',{}).get('status')=='completed':
-                    character['stances'][stance]['preparation'] = steps['layout']['result']['metadata_file']
-                if steps.get('anchor',{}).get('status')=='completed':
-                    character['stances'][stance]['idle_frame'] = steps['anchor']['result']['files'][0]
             if state.get('status')=='completed':
                 active={s['operation']:steps[s['id']] for s in config['steps'] if s['id'] in steps}
                 result = active['jump_finish' if config.get('pipeline')=='jump' else 'finish']['result']
@@ -227,8 +221,7 @@ class Plan:
         result = {}
         for phase, data in phases.items():
             manifest = {'video': arguments['video'], 'files': files, 'required_materials': required,
-                        'animations': {name: str(Path(report['sheet']).parent/'animation.json')
-                                       for name,report in data['variants'].items()}}
+                        'animation': str(Path(data['variants']['clean']['sheet']).parent/'animation.json')}
             path = stage_folder/(phase+'-assets.json')
             save(path, manifest)
             result[phase] = package(path, Path(arguments['output'])/(phase+'.zip'))
@@ -669,12 +662,12 @@ class Plan:
             raise ValueError('Selection artifacts changed')
         paths=result['selected_frames'];durations=result['frame_durations_ms']
         playback=result.get('sampling',{}).get('playback')
-        if playback:
-            from equal_playback import validate
-            validate(playback,durations)
-        quantum=10 if playback else 20
-        if not paths or len(paths)!=len(durations) or any(d<=0 or d%quantum for d in durations):
-            raise ValueError('Need existing selected frames and GIF-compatible timing')
+        if not playback:
+            raise ValueError('Preview requires an equal playback sequence')
+        from equal_playback import validate
+        validate(playback, durations)
+        if not paths or len(paths) != len(durations):
+            raise ValueError('Need selected frames for the playback sequence')
         target=Path(output).resolve()
         if target.exists():raise ValueError('Use a new diagnostic output path')
         frames=[]

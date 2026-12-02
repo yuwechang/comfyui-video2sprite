@@ -62,10 +62,6 @@ if __name__=='__main__':
     bind.add_argument('--model',default='birefnet.safetensors')
     bind.add_argument('--grow-mask',type=int,default=0)
     bind.add_argument('--output',default='.local/background-profile.json')
-    run=sub.add_parser('run')
-    for name in ('profile','image','job'):run.add_argument('--'+name,required=True)
     args=parser.parse_args()
-    if args.command=='configure':
-        configure(args.output,args.url,args.model,args.grow_mask)
-        print(json.dumps({'profile':str(Path(args.output).resolve())}))
-    else:print(json.dumps(remove_background(args.profile,args.image,args.job)))
+    configure(args.output,args.url,args.model,args.grow_mask)
+    print(json.dumps({'profile':str(Path(args.output).resolve())}))

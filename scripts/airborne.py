@@ -145,13 +145,13 @@ def match_waist(frame, reference, roi, factor=6):
         if scale!=1:
             size=(max(1,round(image.width/scale)),max(1,round(image.height/scale)))
             image=image.resize(size,Image.Resampling.BILINEAR);weight=weight.resize(size,Image.Resampling.BILINEAR)
-        return image,weight,Image.merge('RGB',(weight,)*3),max(1,sum(ImageStat.Stat(weight).sum)*3)
+        return image,Image.merge('RGB',(weight,)*3),max(1,sum(ImageStat.Stat(weight).sum)*3)
     def error(source,image,weights,denominator,x,y):
         patch=source.crop((x,y,x+image.width,y+image.height))
         return sum(ImageStat.Stat(ImageChops.multiply(ImageChops.difference(patch,image),weights)).sum)/denominator
     candidates=[]
     for angle in range(0,360,30):
-        image,mask3,weights,denom=rotated(angle,factor)
+        image,weights,denom=rotated(angle,factor)
         for cy in range(max(image.height//2,box[1]),min(small.height-(image.height+1)//2,box[3])+1):
             y=cy-image.height//2
             for cx in range(max(image.width//2,box[0]),min(small.width-(image.width+1)//2,box[2])+1):
@@ -170,7 +170,7 @@ def match_waist(frame, reference, roi, factor=6):
     for _,angle,x,y,width,height in hypotheses:
         target=((x+width/2)*factor,(y+height/2)*factor)
         for degree in range(angle-15,angle+16,5):
-            image,mask3,weights,denom=rotated(degree,1)
+            image,weights,denom=rotated(degree,1)
             cx=round(target[0]-image.width/2);cy=round(target[1]-image.height/2)
             for y in range(max(0,cy-factor),min(frame.height-image.height,cy+factor)+1):
                 for x in range(max(0,cx-factor),min(frame.width-image.width,cx+factor)+1):

@@ -6,9 +6,9 @@
 
 優先使用可用的 `skill-installer`。由工具處理下載；儲存庫根目錄作為來源時，明確指定安裝名稱 `comfyui-video2sprite`。依當前 Codex 支援的技能搜尋位置安裝，個人安裝可使用 `~/.agents/skills/comfyui-video2sprite/`；使用者指定專案範圍時使用該專案的 `.agents/skills/`。
 
-沒有安裝工具時，由 Codex 下載儲存庫，將 `SKILL.md`、`requirements.txt`、`scripts/` 與 `references/` 放入同一個安裝資料夾。確認腳本與參照完整，不複製開發機的 `.local/`、`work/` 或 `outputs/`。不要求使用者自行搬移檔案或輸入終端命令。
+沒有安裝工具時，由 Codex 下載儲存庫，將 `SKILL.md`、`requirements.txt`、`scripts/`、`references/` 與 `assets/` 放入同一個安裝資料夾。確認腳本與參照完整，不複製開發機的 `.local/`、`work/` 或 `outputs/`。不要求使用者自行搬移檔案或輸入終端命令。
 
-套件也需包含 assets/ 與所有 requirements-*.txt。模型權重、工作流設定與任務資料仍保留在使用者工作資料夾，不隨技能複製。
+模型權重、工作流設定與任務資料仍保留在使用者工作資料夾，不隨技能複製。
 
 若已存在同名技能，先確認是更新要求還是重複安裝；不要把一份安裝嵌套在另一份裡。安裝後確認 Codex 能找到技能；尚未出現時才請使用者重新開啟對話或重新啟動 Codex。
 

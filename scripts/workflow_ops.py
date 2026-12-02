@@ -122,51 +122,30 @@ def segment(video, output, motion_type, scale=1, start=None, end=None,
 
 
 def selection(video, output, seconds, motion_type, scale=1, start=None, end=None,
-              quality='compact', source_overview=None,
-              indices=None, frame_durations_ms=None, source_checks=None,foreground=None,
-              source_timing=False,interval_file=None):
-    from spritesheet import extract_frames
+              source_overview=None, source_checks=None,
+              interval_file=None):
+    from PIL import Image
     from frame_sampling import sample_video
-    interval=None
-    if interval_file:
-        from interval_cleanup import load
-        interval=load(interval_file,video)
-        if motion_type!=interval['motion_type']:raise ValueError('Clean interval motion type differs')
-        for name,value in (('start',start),('end',end)):
-            if value is not None and value!=interval[name]:raise ValueError('Do not change the cleaned motion interval')
-        start,end=interval['start'],interval['end']
-        scale=interval['frame_scale']
-        foreground={'interval_file':str(Path(interval_file).resolve())}
-    seconds=1 if seconds is None else seconds
-    if source_timing and not indices:raise ValueError('Source timing requires explicit nonempty indices')
-    if indices is not None:
-        if source_timing:
-            if frame_durations_ms is not None:
-                raise ValueError('Source midpoint timing requires no explicit durations')
-            from source_clock import FrameClock,y_weights,allocate_ticks,total_ticks,QUANTUM_MS
-            clock=FrameClock.read(video)
-            frame_durations_ms=[tick*QUANTUM_MS for tick in allocate_ticks(
-                y_weights(clock,indices,indices[0],indices[-1]),total_ticks(seconds))]
-        if frame_durations_ms is None:
-            raise ValueError('Explicit indices need frame_durations_ms')
-        sampling = {'strategy':'explicit','frame_durations_ms':frame_durations_ms}
-        if source_timing:sampling['timing_assignment']={'method':'source_timestamp_midpoints'}
-        if motion_type == 'hold_end_pose':
-            if start is None or end is None or not indices or indices[0]!=start or indices[-1]!=end:
-                raise ValueError('Explicit hold_end_pose indices must include both endpoints')
-    if indices is None:
-        if not interval:
-            raise ValueError('Automatic selection requires a cleaned interval')
-        indices,sampling = sample_video(video,start,end,motion_type=motion_type,
-            seconds=seconds,quality=quality,foreground=foreground)
-    if interval:
-        from PIL import Image
-        mapping={r['source_frame_index']:r['refined'] for r in interval['records']}
-        images=[]
-        for index in indices:
-            with Image.open(mapping[index]) as image:images.append(image.convert('RGBA'))
-    else:
-        images = extract_frames(video,indices,output)
+    from interval_cleanup import load
+
+    if not interval_file:
+        raise ValueError('Automatic selection requires a cleaned interval')
+    interval = load(interval_file, video)
+    if motion_type != interval['motion_type']:
+        raise ValueError('Clean interval motion type differs')
+    for name, value in (('start', start), ('end', end)):
+        if value is not None and value != interval[name]:
+            raise ValueError('Do not change the cleaned motion interval')
+    start, end = interval['start'], interval['end']
+    scale = interval['frame_scale']
+    seconds = 1 if seconds is None else seconds
+    indices, sampling = sample_video(video, start, end, motion_type=motion_type,
+        seconds=seconds, foreground={'interval_file': str(Path(interval_file).resolve())})
+    mapping = {r['source_frame_index']: r['refined'] for r in interval['records']}
+    images = []
+    for index in indices:
+        with Image.open(mapping[index]) as image:
+            images.append(image.convert('RGBA'))
     paths = []
     Path(output).mkdir(parents=True,exist_ok=True)
     for index,image in zip(indices,images):
@@ -178,7 +157,7 @@ def selection(video, output, seconds, motion_type, scale=1, start=None, end=None
               'sampling':sampling,'frame_durations_ms':playback_timings(seconds,len(paths),sampling),
               'source_overview':source_overview or str(Path(video).resolve()),'source_checks':source_checks,
               'seconds':seconds,'scale':scale,'motion_type':motion_type}
-    if interval:result['interval_file']=str(Path(interval_file).resolve())
+    result['interval_file'] = str(Path(interval_file).resolve())
     save(Path(output)/'selection.json',result)
     return {**result,'selection_file':str((Path(output)/'selection.json').resolve())}
 
@@ -215,18 +194,15 @@ def jump_selection(video, output, rise_start, apex, fall_end, roi, rise_seconds,
                                       seconds=fall_seconds, foreground=foreground, pose_only=True)
     phase_sampling = {'rise': rise_sampling, 'fall': fall_sampling}
     indices = sorted(set(rise+fall))
-    images = extract_frames(video,indices,output)
-    validate_roi(images[indices.index(apex)],roi)
-    paths = []
-    for index,image in zip(indices,images):
-        path = Path(output)/f'selected-{index}.png';image.save(path);paths.append(str(path.resolve()))
-    result = dict(video=str(Path(video).resolve()),selected_frames=paths,sample_indices=indices,
-        rise=rise,fall=fall,apex=apex,roi=roi,rise_seconds=rise_seconds,fall_seconds=fall_seconds,scale=scale,
-        source_overview=source_overview,source_checks=source_checks)
-    if phase_sampling:
-        cleaned = {record['source_frame_index']: record['refined'] for record in interval['records']}
-        result.update(interval_file=interval_file, phase_sampling=phase_sampling,
-                      raw_apex=paths[indices.index(apex)], selected_frames=[cleaned[i] for i in indices])
+    apex_image, = extract_frames(video, [apex], output)
+    validate_roi(apex_image, roi)
+    raw_apex = (Path(output) / f'selected-{apex}.png').resolve()
+    apex_image.save(raw_apex)
+    cleaned = {record['source_frame_index']: record['refined'] for record in interval['records']}
+    result = dict(video=str(Path(video).resolve()), selected_frames=[cleaned[i] for i in indices],
+        sample_indices=indices, rise=rise, fall=fall, apex=apex, roi=roi, rise_seconds=rise_seconds,
+        fall_seconds=fall_seconds, scale=scale, source_overview=source_overview, source_checks=source_checks,
+        interval_file=interval_file, phase_sampling=phase_sampling, raw_apex=str(raw_apex))
     save(Path(output)/'selection.json',result)
     return {**result,'selection_file':str((Path(output)/'selection.json').resolve())}
 

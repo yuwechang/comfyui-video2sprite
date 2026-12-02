@@ -29,7 +29,6 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
     tasks = []
     stances = list(character['stances'])
     first = stances[0]
-    idle_ids = {t['stance']:t['id'] for t in character['tasks'] if t['entry_reference']=='stance_reference'}
     jump_ids = {t['stance']:t['id'] for t in character['tasks'] if t['pipeline']=='jump'}
     for stance in stances:
         identifier = stance+'-reference'
@@ -63,30 +62,15 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
         root,out = item['job'],item['output']
         steps = []
         depends = list(item['depends_on'])
-        if item['entry_reference']=='stance_reference':
-            depends = [stance+'-reference']
-            if first != stance:
-                depends.append(first+'-reference')
-            args = {'image':ref(stance+'-reference','pose','file'), 'side':character['side'],
-                    'job':root+'/layout-job','output':out+'/input','background_mode':'stage',
-                    'ground_anchor':None,'background_profile':'.local/background-profile.json'}
-            if stance!=first:
-                depends.append(idle_ids[first])
-                args['reference_geometry']=ref(idle_ids[first],'layout','metadata_file')
-            steps.append({'id':'layout','operation':'geometry','args':args})
-            input_image = ref(identifier,'layout','prepared')
-            layout_task = identifier
-        elif item['entry_reference']=='prepared_stance':
+        if item['entry_reference']=='prepared_stance':
             layout_task = stance+'-layout'
             depends.append(layout_task)
             input_image = ref(layout_task,'layout','prepared')
         elif item['entry_reference']=='airborne':
             input_image = ref(jump_ids[stance],'finish','reference_image')
-            jump_item = next(t for t in character['tasks'] if t['id']==jump_ids[stance])
-            layout_task = stance+'-layout' if jump_item['entry_reference']=='prepared_stance' else idle_ids[stance]
+            layout_task = stance+'-layout'
         else:
-            input_image = ref(idle_ids[stance],'anchor','files.0')
-            layout_task = idle_ids[stance]
+            raise ValueError('Unknown character task entry reference')
         steps.append({'id':'video','operation':'video','args':{
             'profile':video_profile,'image':input_image,'prompt_file':None,'job':root+'/video-job',
             'width':ref(layout_task,'layout','geometry.width'),
@@ -94,11 +78,10 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
             'seconds':3,'seed':secrets.randbelow(2**48),
             'restore_scale':ref(layout_task,'layout','restore_scale')}})
         video_args = steps[-1]['args']
-        if item['entry_reference'] in ('prepared_stance', 'stance_reference'):
+        if item['entry_reference']=='prepared_stance':
             video_args['stage_preparation'] = ref(layout_task,'layout','metadata_file')
         else:
-            parent_video = jump_ids[stance] if item['entry_reference']=='airborne' else idle_ids[stance]
-            video_args['stage_anchor'] = ref(parent_video,'video','stage_anchor')
+            video_args['stage_anchor'] = ref(jump_ids[stance],'video','stage_anchor')
         video_args['keyframe_background']={
             'profile':'.local/background-profile.json',
             'job':root+'/keyframe-alpha-jobs','output':root+'/keyframe-inputs',
@@ -138,10 +121,6 @@ def create(character, workspace, image_profile, video_profile, pose_provider='gp
         steps.append({'id':'package','operation':'package','args':{
             'summary':ref(identifier,'finish','result_file'),
             'video':ref(identifier,'video','videos.0.path'),'output':out+'/packages'}})
-        if item['entry_reference']=='stance_reference':
-            steps.append({'id':'anchor','operation':'frames','args':{
-                'video':ref(identifier,'video','videos.0.path'),
-                'indices':[ref(identifier,'selection','sample_indices.0')],'output':root+'/idle-anchor'}})
         tasks.append({'id':identifier,'kind':'animation','character_task':identifier,'stance':stance,
                       'is_idle':idle,'pipeline':item['pipeline'],'effect_type':'none',
                       'depends_on':depends,'description':item['description'],'steps':steps})

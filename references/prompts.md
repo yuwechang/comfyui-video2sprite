@@ -36,7 +36,7 @@
 
 > The torso follows the requested stance. The head and nose point toward screen right, showing a near-profile face. The eyes focus horizontally on an imaginary target off-screen to the right at eye level, aligned with the nose direction; no eye contact with the viewer. Use neutral diffuse studio fill with soft low-contrast form shading and subdued internal material highlights. Keep the normal base colors up to the silhouette, without rim light, backlight, outline glow or colored environmental spill. Use the reference for identity, costume and drawing style; reconstruct the lighting independently.
 
-用 pose 模板時，視線寫入 target、照明寫入 background；完整 text 同樣包含上述要求。頭部角度依姿態需要調整，不以露出雙眼為目標。此段是優先寫法，單次測試成功不代表模型穩定遵從。
+用 pose 模板時，視線寫入 target、照明寫入 background；完整 text 同樣包含上述要求。頭部角度依姿態需要調整，不以露出雙眼為目標。此段是優先寫法。
 
 生成後先分別確認身體、頭部與視線，再檢查頭髮、肩膀、手臂輪廓有無額外亮邊或色光；臉部在全身圖中無法辨識時才放大查看。姿態間比較照明一致性。這些分別寫入 pose 與 identity 的視覺審查理由，不能僅填「角色一致」；Python 幾何合成不能消除畫進角色的光。不合格時先依正式姿態修正入口處理並重新審查，再進入 geometry。局部問題保留已正確的姿勢、外觀及幾何，眼神修正不順帶轉頭；照明修正不改角色固有色或設計。不無限重生：同一問題連續兩次修正仍未通過時，保存結果並向使用者說明、等待後續決定，不放行未合格圖。
 
@@ -178,5 +178,3 @@ non_diegetic_music: N/A
 | 特效遮擋、武器變形或肢體消失 | 檢查同一完整候選段能否保留可辨識內容；不能把多段優點拼成一段合格來源，也不以後段必能重建為理由放行。 |
 
 修改須對應觀察到的原因；別把每次種子差異都當成提示詞錯誤，也別只用「換種子」掩蓋持續的同一問題。若更改提示詞或參考圖，保存實際輸入並使用新任務目錄；接續同一次提交才沿用原任務。
-
-要求穩定度測試時，先固定驗收標準，保留相同提示詞、圖片、工作流及參數，只換互不重複的隨機種子。記錄已完成數、每支具體問題與實際種子；同種子可做前後對照，刻意挑選的困難種子不混作隨機成功率。單次成功不足以宣稱穩定，不把多次出招當作多個獨立影片樣本；小樣本結果不宣稱跨角色、跨動作保證。使用者未要求穩定度測試時，不為每個正常製作任務自動增加多種子批次。

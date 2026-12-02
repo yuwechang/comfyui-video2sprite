@@ -92,12 +92,9 @@ def load_manifest(manifest):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest='command',required=True)
-    p=sub.add_parser('prepare')
-    for key in ('reference','prompt-file','job'):p.add_argument('--'+key,required=True)
-    p.add_argument('--previous')
     a=sub.add_parser('accept');a.add_argument('--job',required=True);a.add_argument('--image',required=True)
-    args=vars(parser.parse_args());command=args.pop('command')
-    print(json.dumps((prepare if command=='prepare' else accept)(**args),ensure_ascii=False))
+    args=parser.parse_args()
+    print(json.dumps(accept(args.job,args.image),ensure_ascii=False))
 
 
 if __name__=='__main__':main()

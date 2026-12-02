@@ -56,4 +56,4 @@ Arrange the transparent frames into a sprite sheet and generate a GIF to check t
 
 ![Final sprite sheet](spritesheet.png)
 
-Result: 11 source-derived images, 22 equal-duration playback slots, 22 FPS, one second.
+Result: 9 source-derived images, 22 equal-duration playback slots, 22 FPS, one second.
