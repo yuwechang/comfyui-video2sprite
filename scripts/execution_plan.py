@@ -1,6 +1,5 @@
 """Run one or many animation tasks through persisted, reviewed data-flow stages."""
 import argparse
-import copy
 import hashlib
 from graphlib import TopologicalSorter, CycleError
 import inspect
@@ -8,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import sys
 from contextlib import contextmanager
 from functools import wraps
 from diagnostics import inspect_result
@@ -195,8 +193,7 @@ class Plan:
             try:
                 path = Path(value)
                 json_role=(role.rsplit('/',1)[-1] in
-                    ('alignment_report','regions_file','reference_geometry','standing_reference','preparation','background_profile','background_job','analysis_metadata',
-                     'pose_report','pose_landmarks','pose_transition_report','pose_contract')
+                    ('reference_geometry','preparation','background_profile','background_job','analysis_metadata')
                     or role.endswith('/foreground/profile') or role.startswith(('declared/','common/'))
                     or ('/keyframe_background/' in role and role.rsplit('/',1)[-1] in ('profile','report_file')))
                 if path.is_file() and (path.suffix.lower() in ('.png','.jpg','.jpeg','.webp','.txt','.mp4','.webm','.wav')
@@ -210,7 +207,7 @@ class Plan:
     @staticmethod
     def is_delivery_material(role):
         return ('/inputs/' in role
-                or role.endswith(('/alignment_report.json', '/analysis_metadata.json'))
+                or role.endswith('/analysis_metadata.json')
                 or '/keyframe_background/' in role
                 or role.endswith('/effective_first_frame.png')
                 or '/sampling/pose_' in role
@@ -298,12 +295,6 @@ class Plan:
                                    and arguments.get(k) is None]
                         if operation=='geometry' and arguments.get('background_mode')=='stage' and arguments.get('ground_anchor') is None:
                             missing.append('ground_anchor')
-                        if (operation=='selection' and arguments.get('sampling_method')=='pose'
-                                and arguments.get('indices') is None and 'seconds' in missing):
-                            missing.remove('seconds')
-                        if operation in ('finish', 'jump_finish') and 'prompt_file' in missing:
-                            if arguments.get('refine_required') is False or (arguments.get('effects_present') and arguments.get('remove_effects_prompt_file')):
-                                missing.remove('prompt_file')
                         if operation=='interval_cleanup' and 'background_profile' in missing:
                             missing.remove('background_profile')
                         if operation=='interval_cleanup' and (arguments.get('refine_required') is True or arguments.get('background_profile') is None) and not arguments.get('prompt_file'):
@@ -341,20 +332,6 @@ class Plan:
                     required = REVIEWS.get(operation, [])
                     # A proven deterministic transform does not regenerate pose or
                     # identity. Record numeric evidence instead of inventing a visual pass.
-                    source_ref=step.get('args',{}).get('image')
-                    approved_source=False
-                    if isinstance(source_ref,dict) and 'from' in source_ref:
-                        source_task,source_stage=source_ref['from'].split('.',1)
-                        source_record=self.state['tasks'][source_task]['steps'][source_stage]
-                        source_result=source_record.get('result',{})
-                        approved_source=(source_result.get('review',{}).get('items',{}).get('pose',{}).get('status')=='pass'
-                                         or bool(source_record.get('automatic_check')))
-                    if (operation=='geometry' and approved_source
-                            and result.get('background_mode')!='stage'
-                            and result.get('geometry_verification',{}).get('passed')):
-                        save(folder/'geometry-check.json',result['geometry_verification'])
-                        record['automatic_check']=str((folder/'geometry-check.json').resolve())
-                        required=[]
                     if required:
                         diagnostic = inspect_result(result, folder/'inspection')
                         request = {'required_items': required, 'diagnostic': diagnostic,
@@ -546,7 +523,7 @@ class Plan:
         record = register(job, image)
         step.update(operation='pose_reference', args={
             'manifest': record['manifest'],
-            'require_transparent': self.config.get('background_mode') == 'plain',
+            'require_transparent': True,
         })
         save(self.path, self.config)
         return {**record, 'task': task}
@@ -555,28 +532,6 @@ class Plan:
     def prepare_end_pose(self, task, values):
         from end_pose import prepare_end_pose
         return prepare_end_pose(self,task,values)
-
-    @exclusive
-    def enable_camera(self, task, regions_file):
-        config=next((t for t in self.config['tasks'] if t['id']==task),None)
-        if not config or config.get('pipeline') in ('airborne','jump'):raise ValueError('Background compensation requires a ground selection/finish task')
-        selection=next((s for s in config['steps'] if s['operation']=='selection'),None)
-        finish=next((s for s in config['steps'] if s['operation']=='finish'),None)
-        if not selection or not finish:raise ValueError('Background compensation requires selection and finish stages')
-        record=self.state['tasks'].get(task,{}).get('steps',{}).get(finish['id'],{})
-        if record.get('status') not in (None,'pending','needs_configuration') or record.get('result') or record.get('fingerprint'):
-            raise ValueError('Enable compensation before finish executes')
-        if any(s['operation']=='camera_alignment' for s in config['steps']):raise ValueError('Compensation already enabled')
-        region=Path(regions_file).resolve();read(region)
-        identifier='camera-alignment'
-        if any(s['id']==identifier for s in config['steps']):raise ValueError('Stage identifier already used')
-        step={'id':identifier,'operation':'camera_alignment','args':{
-            'selection_file':{'from':task+'.'+selection['id'],'key':'selection_file'},
-            'regions_file':str(region),'output':str(self.workspace/'work/camera-aligned'/task)}}
-        config['steps'].insert(config['steps'].index(finish),step)
-        finish['args']['selection_file']={'from':task+'.'+identifier,'key':'selection_file'}
-        save(self.path,self.config)
-        return {'status':'configured','task':task,'stage':identifier}
 
     @exclusive
     def repair(self, task, stage, specification, attempt):
@@ -781,7 +736,6 @@ def main():
     create.add_argument('--image-profile', default='.local/image-profile.json')
     create.add_argument('--video-profile', default='.local/profile.json')
     create.add_argument('--pose-provider',choices=('gpt_image','comfyui'),default='gpt_image')
-    create.add_argument('--background-mode',choices=('stage','plain','preserve'),default='stage')
     provided = sub.add_parser('create-video')
     provided.add_argument('--video', required=True)
     provided.add_argument('--workspace', default='.')
@@ -804,7 +758,6 @@ def main():
     prepared.add_argument('--restore-scale', required=True, type=float)
     prepared.add_argument('--stage-anchor', required=True, type=float)
     endpose=sub.add_parser('prepare-end-pose');endpose.add_argument('--task',required=True);endpose.add_argument('--file',required=True)
-    camera=sub.add_parser('enable-camera');camera.add_argument('--task',required=True);camera.add_argument('--regions-file',required=True)
     display=sub.add_parser('display')
     display.add_argument('--output',required=True)
     preview=sub.add_parser('preview-selection')
@@ -851,7 +804,7 @@ def main():
             character = read(args.character_plan)
             if any(t['status']=='completed' for t in character['tasks']):
                 raise ValueError('Existing work needs its saved execution plan, not a fresh run')
-            config = create(character,args.workspace,args.image_profile,args.video_profile,args.pose_provider,args.background_mode)
+            config = create(character,args.workspace,args.image_profile,args.video_profile,args.pose_provider)
             config['character_plan'] = str(Path(args.character_plan).resolve())
             save(args.plan,config)
             print(json.dumps({'status':'created','plan':str(Path(args.plan).resolve()),
@@ -892,7 +845,7 @@ def main():
                 video = plan.config.get('video_profile') or next(s for s in first['steps'] if s['operation']=='video')['args']['profile']
                 image = next(s for s in first['steps'] if s['operation'] in ('finish','jump_finish'))['args']['image_profile']
                 generated = create(read(args.character_plan),plan.workspace,image,video,
-                                   plan.config.get('pose_provider','gpt_image'),plan.config.get('background_mode','stage'))
+                                   plan.config.get('pose_provider','gpt_image'))
                 existing = {t['id'] for t in plan.config['tasks']}
                 plan.config['tasks'].extend(t for t in generated['tasks'] if t['id'] not in existing)
                 save(plan.path,plan.config)
@@ -909,8 +862,6 @@ def main():
             result = plan.register_video_input(args.task, args.image, args.restore_scale, args.stage_anchor)
         elif args.command == 'prepare-end-pose':
             result = plan.prepare_end_pose(args.task,read(args.file))
-        elif args.command == 'enable-camera':
-            result = plan.enable_camera(args.task,args.regions_file)
         elif args.command == 'repair':
             result = plan.repair(args.task,args.stage,args.file,args.attempt)
         elif args.command == 'run':

@@ -1,19 +1,10 @@
 """Sample a selected video interval, pack fixed cells, and preview the final sheet."""
-import argparse
 import json
 import math
 from pathlib import Path
 import subprocess
 import tempfile
-from statistics import median
-from PIL import Image, ImageChops
-
-
-def sample_indices(start, end, count, loop):
-    if start < 0 or count < 2 or end - start + 1 < count:
-        raise ValueError('Sampling interval must contain at least count frames')
-    span = end - start + (1 if loop else 0)
-    return [start + round(i * span / (count if loop else count - 1)) for i in range(count)]
+from PIL import Image
 
 
 def pack(frames, background=None):
@@ -46,22 +37,6 @@ def gif_frame(frame):
     return indexed
 
 
-def content_bbox(frame, background, tolerance=32):
-    if not 0 <= tolerance < 255:
-        raise ValueError('Background tolerance must be between 0 and 254')
-    rgb = frame.convert('RGB')
-    diff = ImageChops.difference(rgb, Image.new('RGB', rgb.size, tuple(background)))
-    r, g, b = diff.split()
-    difference = ImageChops.lighter(ImageChops.lighter(r, g), b)
-    mask = difference.point(lambda value: 255 if value > tolerance else 0)
-    if frame.mode == 'RGBA':
-        mask = ImageChops.multiply(mask, frame.getchannel('A').point(lambda a: 255 if a >= 16 else 0))
-    bbox = mask.getbbox()
-    if bbox is None:
-        raise ValueError('Selected frame has no foreground distinct from background')
-    return bbox
-
-
 def common_crop(boxes, video_width):
     if not boxes or video_width <= 0:
         raise ValueError('Need foreground boxes and a positive video width')
@@ -74,57 +49,6 @@ def common_crop(boxes, video_width):
     return [math.floor(centre - radius), top, math.ceil(centre + radius), bottom]
 
 
-def frame_background(frame, tolerance):
-    rgb = frame.convert('RGB')
-    samples = []
-    for i in range(16):
-        x = round(i * (rgb.width - 1) / 15)
-        y = round(i * (rgb.height - 1) / 15)
-        samples.extend((rgb.getpixel((x, 0)), rgb.getpixel((x, rgb.height - 1)),
-                        rgb.getpixel((0, y)), rgb.getpixel((rgb.width - 1, y))))
-    colour = tuple(round(median(pixel[c] for pixel in samples)) for c in range(3))
-    matching = sum(max(abs(pixel[c] - colour[c]) for c in range(3)) <= tolerance for pixel in samples)
-    if matching < len(samples) * .6:
-        raise ValueError('Cannot infer a simple background from the selected frame border')
-    return list(colour)
-
-
-def crop_frames(frames, max_side=None, tolerance=32, margin=0):
-    if type(margin) is not int or margin < 0:
-        raise ValueError('Crop margin must be a nonnegative integer')
-    if not frames:
-        raise ValueError('No selected frames')
-    if max_side is not None and max_side < 2:
-        raise ValueError('Target maximum side must be at least 2 pixels')
-    source_size = frames[0].size
-    if any(frame.size != source_size for frame in frames):
-        raise ValueError('Selected frames have different dimensions')
-    backgrounds = [frame_background(frame, tolerance) for frame in frames]
-    boxes = [content_bbox(frame, colour, tolerance) for frame, colour in zip(frames, backgrounds)]
-    rect = common_crop(boxes, source_size[0])
-    if margin:
-        rect = [max(0, rect[0]-margin), max(0, rect[1]-margin),
-                min(source_size[0], rect[2]+margin), min(source_size[1], rect[3]+margin)]
-    left, top, right, bottom = rect
-    width, height = right - left, bottom - top
-    scale = min(1, max_side / width, (max_side - 1) / height) if max_side is not None else 1
-    content_size = (max(1, math.floor(width * scale + 1e-9)),
-                    max(1, math.floor(height * scale + 1e-9)))
-    cropped = []
-    for frame, colour in zip(frames, backgrounds):
-        content = frame.crop(rect).convert('RGBA')
-        if content.size != content_size:
-            content = content.resize(content_size, Image.Resampling.LANCZOS)
-        cell = Image.new('RGBA', (content_size[0], content_size[1] + 1), tuple(colour) + (255,))
-        cell.paste(content, (0, 0))
-        cropped.append(cell)
-    return cropped, {'source_size': list(source_size), 'source_content_boxes': [list(box) for box in boxes],
-                     'crop_box': rect, 'centre_x': source_size[0] / 2, 'background_rgb': backgrounds[0],
-                     'frame_backgrounds': backgrounds,
-                     'background_tolerance': tolerance, 'bottom_padding': 1, 'scale': scale,
-                     'target_max_side': max_side, 'scaled_content_size': list(content_size)}
-
-
 def scale_frames(frames, scale):
     if not math.isfinite(scale) or scale <= 0:
         raise ValueError('Frame scale must be finite and positive')
@@ -134,36 +58,6 @@ def scale_frames(frames, scale):
     target = tuple(max(1, round(value*scale)) for value in size)
     return [frame.resize(target, Image.Resampling.LANCZOS) if target != size else frame.copy()
             for frame in frames]
-
-
-def prepare(video, output, max_side, count, start, end, seconds, loop, tolerance=32, scale=1,
-            motion_type=None, quality='compact'):
-    if seconds <= 0:
-        raise ValueError('Duration must be positive')
-    folder = Path(output)
-    folder.mkdir(parents=True, exist_ok=True)
-    automatic = None
-    if motion_type is not None:
-        if motion_type not in ('loop', 'return_to_start', 'hold_end_pose'):
-            raise ValueError('Unknown motion type')
-        loop = motion_type == 'loop'
-    if start is None and end is None:
-        if motion_type is None:
-            raise ValueError('Provide a motion type for automatic selection, or both start and end')
-        from select_segment import select
-        automatic = select(video, motion_type, count)
-        (folder/'auto-segment.json').write_text(json.dumps(automatic,indent=2),encoding='utf-8')
-        if automatic['status'] != 'selected':
-            raise ValueError('No clear automatic interval; inspect auto-segment.json and set start/end')
-        start,end = automatic['start'],automatic['end']
-    elif start is None or end is None:
-        raise ValueError('Manual selection requires both start and end')
-    from frame_sampling import sample_video
-    indices, sampling = sample_video(video, start, end, count, motion_type, loop, seconds=seconds,
-                                     quality=quality, )
-    frames = extract_frames(video, indices, folder)
-    return prepare_frames(frames, indices, folder, max_side, seconds, loop, tolerance, scale,
-                          motion_type, automatic, sampling=sampling)
 
 
 def extract_frames(video, indices, folder):
@@ -186,34 +80,6 @@ def extract_frames(video, indices, folder):
     return frames
 
 
-def prepare_frames(frames, indices, output, max_side, seconds, loop=False, tolerance=32,
-                   scale=1, motion_type=None, automatic=None, crop_margin=0, sampling=None):
-    """Common crop and persist already selected frames; does not select or generate frames."""
-    if not frames or len(frames) != len(indices):
-        raise ValueError('Selected frames and source indices must match')
-    count = len(frames)
-    durations = playback_timings(seconds, count, sampling)
-    folder = Path(output)
-    folder.mkdir(parents=True, exist_ok=True)
-    original_size = list(frames[0].size)
-    frames = scale_frames(frames, scale)
-    frames, crop_info = crop_frames(frames, max_side, tolerance, crop_margin)
-    inputs = []
-    for i, frame in enumerate(frames):
-        target = folder / 'cropped' / f'{i:03d}.png'
-        target.parent.mkdir(parents=True, exist_ok=True)
-        frame.save(target)
-        inputs.append(str(target.resolve()))
-    width, height = frames[0].size
-    return {'frames': count, 'cell_width': width, 'cell_height': height,
-            'order': 'left-to-right, top-to-bottom',
-            'sample_indices': indices, 'duration_ms': sum(durations),
-            'frame_durations_ms': durations, 'sampling': sampling or {'strategy': 'explicit'},
-            'requested_seconds': seconds, 'loop': loop, 'cropped_frames': inputs,
-            'original_frame_size': original_size, 'frame_scale': scale,
-            'motion_type': motion_type, 'automatic_selection': automatic, **crop_info}
-
-
 def playback_timings(seconds, count, sampling=None):
     if sampling and 'playback' in sampling:
         from equal_playback import validate
@@ -229,11 +95,6 @@ def playback_timings(seconds, count, sampling=None):
                 or sum(durations) != total_ticks(seconds) * QUANTUM_MS):
             raise ValueError('Frame durations must match selected frames and requested total')
         return durations
-    if sampling and 'timing_weights' in sampling:
-        from frame_sampling import weighted_timings
-        if len(sampling['timing_weights']) != count:
-            raise ValueError('Timing weights must match selected frames')
-        return weighted_timings(seconds, sampling['timing_weights'])
     return timings(seconds, count)
 
 
@@ -301,30 +162,3 @@ def finish(processed_sheet, report, output):
         result['playback'] = report['sampling']['playback']
     (folder / 'animation.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
     return result
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('video')
-    parser.add_argument('--output', required=True)
-    parser.add_argument('--max-side', type=int, help='Optional cap on the final cropped cell')
-    parser.add_argument('--scale', type=float, default=1, help='Uniform frame scale before common crop')
-    parser.add_argument('--background-tolerance', type=int, default=32)
-    parser.add_argument('--count', type=int, help='Explicit count (loop: playback slots; actions: primary poses); default adaptive')
-    parser.add_argument('--quality', choices=('compact', 'balanced', 'smooth'), default='compact')
-    parser.add_argument('--start', type=int)
-    parser.add_argument('--end', type=int)
-    parser.add_argument('--motion-type', choices=('loop','return_to_start','hold_end_pose'))
-    parser.add_argument('--seconds', type=float, required=True)
-    parser.add_argument('--loop', action='store_true',
-                        help='Use loop sampling for manual intervals without --motion-type; GIF always repeats')
-    args = parser.parse_args()
-    result = prepare(args.video, args.output, args.max_side, args.count, args.start, args.end,
-                     args.seconds, args.loop, args.background_tolerance, args.scale, args.motion_type,
-                     args.quality)
-    (Path(args.output) / 'selection.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
-    print(json.dumps(result, ensure_ascii=False))
-
-
-if __name__ == '__main__':
-    main()

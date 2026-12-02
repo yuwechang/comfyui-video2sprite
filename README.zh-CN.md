@@ -18,11 +18,11 @@
 
 ![受击倒地 · GIF 预览](examples/right-facing-knockdown/preview.gif)
 
-[朝右原地跳](examples/right-facing-vertical-jump/README.zh-CN.md)
+[朝右向前跳](examples/right-facing-forward-jump/README.zh-CN.md)
 
 | **上升** | **下落** |
 | :---: | :---: |
-| ![上升 GIF](examples/right-facing-vertical-jump/rise-preview.gif) | ![下落 GIF](examples/right-facing-vertical-jump/fall-preview.gif) |
+| ![上升 GIF](examples/right-facing-forward-jump/rise-preview.gif) | ![下落 GIF](examples/right-facing-forward-jump/fall-preview.gif) |
 
 ## 制作流程与三种动作类型
 

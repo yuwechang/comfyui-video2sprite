@@ -18,11 +18,11 @@
 
 ![피격 후 뒤로 넘어지기 · GIF 미리보기](examples/right-facing-knockdown/preview.gif)
 
-[오른쪽 제자리 점프](examples/right-facing-vertical-jump/README.ko.md)
+[오른쪽 앞으로 뛰기](examples/right-facing-forward-jump/README.ko.md)
 
 | **상승** | **하강** |
 | :---: | :---: |
-| ![상승 GIF](examples/right-facing-vertical-jump/rise-preview.gif) | ![하강 GIF](examples/right-facing-vertical-jump/fall-preview.gif) |
+| ![상승 GIF](examples/right-facing-forward-jump/rise-preview.gif) | ![하강 GIF](examples/right-facing-forward-jump/fall-preview.gif) |
 
 ## 공통 제작 흐름과 세 가지 동작 유형
 

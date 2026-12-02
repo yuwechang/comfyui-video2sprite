@@ -1,109 +1,24 @@
 """Sample, refine each cropped frame, crop transparent results and pack previews."""
-import argparse
 import copy
-import hashlib
 import json
 import math
 from pathlib import Path
 from PIL import Image
 from process_image import process
-from spritesheet import prepare, finish, common_crop, pack, scale_frames
+from spritesheet import finish, common_crop, pack, scale_frames
 from generate import save
-from job_contract import guard_inputs
-
-EFFECT_VARIANTS = ('with_effects', 'without_effects')
-
 
 def variant_summary(variants, output):
-    """Persist paired delivery reports only after both variants are complete."""
-    if set(variants) not in ({'clean'}, set(EFFECT_VARIANTS)):
-        raise ValueError('Use clean only, or both effect variants')
-    order = ['clean'] if set(variants) == {'clean'} else list(EFFECT_VARIANTS)
-    first = variants[order[0]]
-    for report in variants.values():
-        for field in ('sample_indices', 'frame_durations_ms', 'motion_type', 'frame_scale', 'playback'):
-            if report.get(field) != first.get(field):
-                raise ValueError(f'Effect variants differ in {field}')
+    if set(variants) != {'clean'}:
+        raise ValueError('Expected a single clean result')
+    order = ['clean']
+    first = variants['clean']
     result = {'variants': variants, 'display_order': order,
               'sample_indices': first['sample_indices'],
               'frame_durations_ms': first['frame_durations_ms'],
               'duration_ms': first['duration_ms']}
     save(Path(output) / 'variants.json', result)
     return result
-
-
-def finish_variants(video, max_side, image_profile, prompt_file, remove_effects_prompt_file,
-                    job, output, count, start, end, seconds, loop, tolerance=32, scale=1,
-                    motion_type=None, alpha_cutoff=8, quality='compact',
-                    background_profile=None):
-    guard_inputs(job, {'video': video, 'profile': image_profile, 'keep': prompt_file,
-                       'remove': remove_effects_prompt_file,'background_profile':background_profile},
-                 dict(count=count, start=start, end=end, seconds=seconds, loop=loop,
-                      tolerance=tolerance, scale=scale, motion_type=motion_type,
-                      quality=quality))
-    report = prepare(video, Path(job) / 'shared', None, count, start, end, seconds, loop,
-                     tolerance, scale, motion_type, quality)
-    return finish_prepared_variants(report, image_profile, prompt_file, remove_effects_prompt_file,
-                                    job, output, max_side, alpha_cutoff,background_profile)
-
-
-def finish_prepared_variants(report, image_profile, prompt_file, remove_effects_prompt_file,
-                             job, output, max_side=None, alpha_cutoff=8, background_profile=None,refine_required=True):
-    """Branch immutable selected source frames, never an already refined variant."""
-    validate_alpha_cutoff(alpha_cutoff)
-    if type(refine_required) is not bool:raise ValueError('refine_required must be a reviewed boolean')
-    if not refine_required and (not background_profile or remove_effects_prompt_file):
-        raise ValueError('Skipping Refine requires background_profile and no effect-editing branch')
-    if max_side is not None and max_side < 2:
-        raise ValueError('Target maximum side must be at least 2 pixels')
-    prompts = (dict(zip(EFFECT_VARIANTS, (prompt_file, remove_effects_prompt_file)))
-               if remove_effects_prompt_file else {'clean': prompt_file})
-    for path in prompts.values():
-        if refine_required and (not path or not Path(path).read_text(encoding='utf-8-sig').strip()):
-            raise ValueError('Refine requires a nonempty prompt')
-    shared = copy.deepcopy(report)
-    contract = {'selection': shared,
-                'profile': hashlib.sha256(Path(image_profile).read_bytes()).hexdigest(),
-                'prompts': {name: Path(path).read_text(encoding='utf-8-sig') if refine_required else None for name, path in prompts.items()}}
-    contract = json.loads(json.dumps(contract))
-    if background_profile:
-        contract['background_profile']=hashlib.sha256(Path(background_profile).read_bytes()).hexdigest()
-    contract['refine_required']=refine_required
-    contract_path = Path(job) / 'variants-job.json'
-    if contract_path.exists() and json.loads(contract_path.read_text(encoding='utf-8')) != contract:
-        raise ValueError('Variant job inputs changed; use a new job directory')
-    save(contract_path, contract)
-    save(Path(job) / 'shared-selection.json', shared)
-    (Path(output) / 'variants.json').unlink(missing_ok=True)
-    variants = {}
-    for name, path in prompts.items():
-        prepared = copy.deepcopy(shared)
-        prepared['effect_variant'] = name
-        variants[name] = finish_prepared(prepared, image_profile, path,
-                                         Path(job) / name, Path(output) / name,
-                                         max_side, alpha_cutoff, background_profile,refine_required)
-    return variant_summary(variants, output)
-
-
-def finish_action(video, max_side, image_profile, prompt_file, job, output,
-                  count, start, end, seconds, loop, tolerance=32, scale=1, motion_type=None,
-                  alpha_cutoff=8, quality='compact',background_profile=None):
-    validate_alpha_cutoff(alpha_cutoff)
-    guard_inputs(job, {'video': video, 'profile': image_profile, 'prompt': prompt_file,'background_profile':background_profile},
-                 dict(count=count, start=start, end=end, seconds=seconds, loop=loop,
-                      tolerance=tolerance, scale=scale, motion_type=motion_type,
-                      quality=quality))
-    # The optional size cap belongs to the final transparent crop, not the input.
-    report = prepare(video, job, None, count, start, end, seconds, loop, tolerance, scale, motion_type,
-                     quality)
-    return finish_prepared(report, image_profile, prompt_file, job, output, max_side, alpha_cutoff,background_profile)
-
-
-def finish_prepared(report, image_profile, prompt_file, job, output, max_side=None, alpha_cutoff=8,
-                    background_profile=None,refine_required=True):
-    """Refine only explicitly prepared selected frames; independent of their source pipeline."""
-    records = refine_frames(report, image_profile, prompt_file, job, background_profile, refine_required)
-    return finish_refined(report, records, job, output, max_side, alpha_cutoff)
 
 
 def erode_alpha(frame):
@@ -182,7 +97,14 @@ def finish_refined(report, records, job, output, max_side=None, alpha_cutoff=8):
     if report.get('assembly_scale'):
         refined=scale_frames(refined,report['assembly_scale'])
     stage_anchor = report.get('stage_anchor')
-    frames, crop = crop_refined(refined, max_side, alpha_cutoff, stage_anchor)
+    alignment = report.get('vertical_alignment')
+    crop_anchor = stage_anchor
+    if alignment and alignment.get('horizontal_alignment'):
+        first_crop = report.get('first_crop') or report
+        waist_x = alignment['reference_point_aligned'][0] * report.get('frame_scale', 1)
+        waist_x = (waist_x - first_crop['crop_box'][0]) * first_crop.get('scale', 1)
+        crop_anchor = waist_x / refined[0].width
+    frames, crop = crop_refined(refined, max_side, alpha_cutoff, crop_anchor)
     final_paths = []
     for i, frame in enumerate(frames):
         target = Path(job) / 'final-frames' / f'{i:03d}.png'
@@ -201,11 +123,13 @@ def finish_refined(report, records, job, output, max_side=None, alpha_cutoff=8):
                    'cell_height': frames[0].height, 'columns': columns, 'rows': rows,
                    'bottom_padding': 1, 'target_max_side': max_side})
     alignment = report.get('vertical_alignment')
-    point = alignment['reference_point_aligned'] if alignment else report.get('camera_alignment',{}).get('reference_origin_aligned',[0,0])
+    point = alignment['reference_point_aligned'] if alignment else [0,0]
     report['anchor_type'] = 'waist' if alignment else 'source_origin'
     report['anchor_px'] = [((point[a] * report.get('frame_scale', 1) - first_crop['crop_box'][a])
                             * first_crop['scale'] - crop['crop_box'][a]) * crop['scale']
                            for a in (0, 1)]
+    if alignment and alignment.get('horizontal_alignment'):
+        report['anchor_px'][0] = frames[0].width / 2
     if stage_anchor is not None:
         report['stage_horizontal_shift_px'] = round(crop['source_size'][0] / 2) - crop['horizontal_anchor']
         if not alignment:
@@ -269,52 +193,3 @@ def crop_refined(frames, max_side=None, alpha_cutoff=8, stage_anchor=None):
     return result, {'source_size': list(frames[0].size), 'alpha_boxes': [list(b) for b in boxes],
                     'crop_box': rect, 'scale': factor, 'bottom_padding': 1,
                     'alpha_cutoff': alpha_cutoff, 'horizontal_anchor': anchor}
-
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('video')
-    parser.add_argument('--image-profile', required=True)
-    parser.add_argument('--background-profile',default='.local/background-profile.json')
-    parser.add_argument('--output', required=True)
-    parser.add_argument('--job', required=True)
-    parser.add_argument('--prompt-file', required=True)
-    parser.add_argument('--remove-effects-prompt-file',
-                        help='Produce both variants; --prompt-file preserves effects, this prompt removes them')
-    parser.add_argument('--max-side', type=int, help='Optional cap on the final cropped cell')
-    parser.add_argument('--scale', type=float, default=1, help='Uniform frame scale before common crop')
-    parser.add_argument('--background-tolerance', type=int, default=32)
-    parser.add_argument('--alpha-cutoff', type=int, default=8,
-                        help='Clear alpha below this value before final crop (0 disables; default 8)')
-    parser.add_argument('--count', type=int, help='Explicit sample count for typed motions')
-    parser.add_argument('--quality', choices=('compact', 'balanced', 'smooth'), default='compact')
-    parser.add_argument('--start', type=int)
-    parser.add_argument('--end', type=int)
-    parser.add_argument('--motion-type', choices=('loop','return_to_start','hold_end_pose'))
-    parser.add_argument('--seconds', type=float, required=True)
-    parser.add_argument('--loop', action='store_true',
-                        help='Use loop sampling for manual intervals without --motion-type; GIF always repeats')
-    args = parser.parse_args()
-    try:
-        options = (args.job, args.output, args.count, args.start, args.end,
-                   args.seconds, args.loop, args.background_tolerance, args.scale,
-                   args.motion_type, args.alpha_cutoff, args.quality,args.background_profile)
-        if args.remove_effects_prompt_file:
-            result = finish_variants(args.video, args.max_side, args.image_profile, args.prompt_file,
-                                     args.remove_effects_prompt_file, *options)
-            print(json.dumps({'variants': {name: str((Path(args.output) / name / 'animation.json').resolve())
-                                           for name in EFFECT_VARIANTS},
-                              'summary': str((Path(args.output) / 'variants.json').resolve())}))
-        else:
-            result = finish_action(args.video, args.max_side, args.image_profile, args.prompt_file, *options)
-            print(json.dumps({key: result[key] for key in
-                          ('frames', 'cell_width', 'cell_height', 'columns', 'rows', 'sheet', 'preview', 'verified')},
-                         ensure_ascii=False))
-    except Exception as exc:
-        print(json.dumps({'error': str(exc), 'job': args.job}, ensure_ascii=False))
-        raise SystemExit(1)
-
-
-if __name__ == '__main__':
-    main()

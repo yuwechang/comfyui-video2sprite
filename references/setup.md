@@ -8,15 +8,9 @@
 
 ## 選段分析用的本機人物遮罩
 
-正常選段使用內建 GrowMask 0 的 BiRefNet 設定，foreground 傳入 profile（設定檔絕對路徑）與 job（獨立工作目錄）。程式逐張取得原尺寸遮罩後再縮小分析特徵，保存來源索引、遮罩與工作紀錄；不在縮小圖上先做一像素內縮。Refine 改變輪廓後須重算成品遮罩，不套用舊遮罩。下面 Python 直接執行 ONNX 的方式只供明確要求獨立模型執行時使用，正常流程不需要另裝 rembg。
+正常選段使用內建 GrowMask 0 的 BiRefNet 設定，foreground 傳入 profile（設定檔絕對路徑）與 job（獨立工作目錄）。程式逐張取得原尺寸遮罩後再縮小分析特徵，保存來源索引、遮罩與工作紀錄；不在縮小圖上先做一像素內縮。Refine 改變輪廓後須重算成品遮罩，不套用舊遮罩。
 
 測試只有圖片輸入、沒有文字輸入的 ComfyUI 遮罩工作流時，process_image.py 可省略 --prompt-file；profile 只設定實際存在的 image_1 binding 與 output_node，不建立假的提示詞欄位。比對原尺寸遮罩時，輸出遮罩轉圖節點，不以裁切、縮放後的展示圖評估站位或輪廓。
-
-模型遮罩由獨立 Python 執行，不透過 ComfyUI，不修改來源影片或替代最終成品的 Refine。使用已確認的 Python 3.11 以上建立任務虛擬環境後，以該環境的 Python 執行 `-m pip install -r requirements-segmentation.txt`；此清單包含 rembg、ONNX Runtime GPU 及 CUDA/cuDNN 執行套件。首次使用 BiRefNet 會下載權重至明確指定的 model_dir，後續重用；不要寫入 Skill 安裝目錄。GPU 模式需要相容的 NVIDIA 顯示卡與驅動，並明確提供 gpu_memory_mb 作為 CUDA 記憶體池預算；依可用顯存與模型實測設定，不以自動吃滿顯存或無限制配置作為預設。預算不足會報錯，不悄悄降低遮罩品質或改用 CPU。CPU 模式必須明確選擇，不自動降級。
-
-以 `scripts/subject_mask.py IMAGE --output OUTPUT --model-dir MODEL_DIR --device cuda --gpu-memory-mb MEMORY_MB` 測試實際圖片；預設使用通用 birefnet-general，以涵蓋不同角色風格。輸出 mask.png、cutout.png、comparison.png 及 result.json，紀錄模型雜湊、啟用的運算提供者、記憶體預算與推論時間。檢查人物全身、腳部與背景交界；有遮罩閃爍或刪除人物時不能當作選段成功。相同 Python 環境須另外安裝一般 requirements.txt，才能執行完整任務。
-
-只有明確選用獨立 ONNX 路徑時，foreground 才需包含 CUDA 的 gpu_memory_mb 預算，並可明確傳入 `{ "model_dir": "模型目錄絕對路徑", "device": "cuda", "model": "birefnet-general" }`。自動選段在縮小分析圖之前計算模型遮罩，逐張原始分析遮罩保存在 segment 輸出的 analysis-masks；不手工修改影格或以手選區間掩蓋遮罩失敗。獨立命令 `select_segment.py VIDEO --motion-type loop --foreground-profile PROFILE_JSON --mask-output OUTPUT --output RESULT_JSON` 使用相同實作。沒有傳入 foreground 時仍使用簡單背景分析，不能宣稱該次使用了模型。
 
 ## 環境檢查
 
@@ -68,6 +62,6 @@ python scripts/setup.py --url http://127.0.0.1:8188 bind workflow.json mapping.j
 python scripts/setup.py --url http://127.0.0.1:8188 bind image-workflow.json image-mapping.json --kind image --output .local/image-profile.json
 ```
 
-圖片設定保存後，以現有完整角色圖片和[影格表與預覽](spritesheet.md)的 Refine、去特效提示詞與獨立去背設定做串接實測，確認輸出可讀取、尺寸不變，且包含真正透明背景與有效角色內容；並檢視姿勢、尺度、位置及細節是否保留。PNG 副檔名、棋盤格外觀或僅存在 Alpha 通道都不足以證明去背成功。若未通過，先核對提示詞、輸出格式與實際結果，再針對缺少的工作流能力詢問使用者。
+圖片設定保存後，以現有完整角色圖片和[影格表與預覽](spritesheet.md)的 清理與去特效提示詞做串接實測，確認輸出可讀取、尺寸不變，且包含真正透明背景與有效角色內容；並檢視姿勢、尺度、位置及細節是否保留。PNG 副檔名、棋盤格外觀或僅存在 Alpha 通道都不足以證明去背成功。若未通過，先核對提示詞、輸出格式與實際結果，再針對缺少的工作流能力詢問使用者。
 
 兩份本機設定包含使用者的工作流與對應，存於 `.local/`。

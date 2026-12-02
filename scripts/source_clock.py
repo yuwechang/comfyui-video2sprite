@@ -1,6 +1,5 @@
 """Source presentation times and bounded playback budgets (20 ms preview grid)."""
 from fractions import Fraction
-import bisect
 import json
 import math
 import subprocess

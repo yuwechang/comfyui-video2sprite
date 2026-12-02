@@ -44,9 +44,9 @@ def render(entries, output):
         identifiers.add(identifier)
         path=Path(entry['summary']).resolve();summary=read(path)
         variants=summary.get('variants')
-        if not variants or set(variants) not in ({'clean'},{'with_effects','without_effects'}):
-            raise ValueError('Display summary must contain clean or an effect pair')
-        ordered=['clean'] if 'clean' in variants else ['with_effects','without_effects']
+        if not variants or set(variants) != {'clean'}:
+            raise ValueError('Display summary must contain a single clean result')
+        ordered=['clean']
         items=[]
         for name in ordered:
             report=dict(variants[name])

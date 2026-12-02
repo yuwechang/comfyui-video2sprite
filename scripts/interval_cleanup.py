@@ -87,43 +87,6 @@ def features(path,video,start,end):
     return [im.crop(box).resize((48,64),Image.Resampling.BILINEAR) for im in images],1
 
 
-def pose_inputs(path, video, output):
-    """Lossless cleaned RGB container; absolute frame IDs stay equal to the source."""
-    import subprocess
-    from source_clock import FrameClock
-    data=load(path,video);clock=FrameClock.read(video)
-    output=Path(output);output.mkdir(parents=True,exist_ok=True)
-    from job_contract import guard_inputs
-    guard_inputs(output,{'interval':path,'video':video},{})
-    mapping={r['source_frame_index']:r for r in data['records']}
-    masks=output/'masks';masks.mkdir(exist_ok=True)
-    target=output/'cleaned.mkv'
-    cache=output/'container.json'
-    if cache.exists():
-        saved=json.loads(cache.read_text())
-        for item in saved['files']:
-            if digest(item['path'])!=item['sha256']:raise ValueError('Clean pose input changed')
-        return str(target.resolve()),str(masks.resolve())
-    fps=str(1/(clock.boundary(1)-clock.boundary(0)))
-    command=['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s',
-        'x'.join(map(str,data['size'])),'-r',fps,'-i','-','-c:v','ffv1',str(target)]
-    with subprocess.Popen(command,stdin=subprocess.PIPE) as process:
-        for index in range(len(clock.pts)):
-            canvas=Image.new('RGB',tuple(data['size']),(128,128,128))
-            if index in mapping:
-                with Image.open(mapping[index]['refined']) as image:
-                    canvas.paste(image.convert('RGB'),(0,0),image.getchannel('A'))
-                    image.getchannel('A').save(masks/f'mask-{index-data["start"]:04d}.png')
-            process.stdin.write(canvas.tobytes())
-        process.stdin.close()
-        if process.wait():raise ValueError('Cleaned pose analysis encoding failed')
-    save(masks/'analysis.json',dict(video=str(target.resolve()),source_indices=list(mapping),
-        analysis_size=data['size'],mask_threshold=128,interval_file=str(Path(path).resolve())))
-    paths=[target,masks/'analysis.json',*sorted(masks.glob('mask-*.png'))]
-    save(cache,{'files':[{'path':str(p.resolve()),'sha256':digest(p)} for p in paths]})
-    return str(target.resolve()),str(masks.resolve())
-
-
 def adopt(current, replacements, output):
     """Replace failed interval frames before any sampling; retain all accepted frames."""
     import copy

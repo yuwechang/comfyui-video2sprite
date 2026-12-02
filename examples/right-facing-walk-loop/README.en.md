@@ -44,7 +44,7 @@ Qwen outputs transparent PNGs for all 30 frames. Python erodes their native alph
 
 ## 7. Adaptive sampling from cleaned frames
 
-Adaptive sampling and transition supplementation use the cleaned transparent character frames. Labels are original source frame IDs. Each motion type retains its loop seam, return pose or held ending. Assembly reuses these cleaned images without another image workflow.
+The 30 cleaned frames exceed the 12-frame sampling threshold. The sampler picks representative poses, then checks the widest gaps first and adds frames 50 and 66. Frame 66 passes the final loop seam check. Labels are original source frame numbers.
 
 ![Adaptive sampling from cleaned frames](cleaned-selection.png)
 

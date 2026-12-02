@@ -17,9 +17,9 @@ description: 使用本機 ComfyUI 將角色參考圖製作成各姿態的 Idle �
 
 正常執行先讀 [執行計畫與資料流](references/execution.md)，用正式計畫程式迴圈處理一個或多個動畫；逐階段保存素材、參數、結果與檢查，透過資料介面接續既有功能。工作流程式負責等待，Codex 不重複查詢；文件按目前階段讀取，不反覆全文載入。
 
-建立計畫預設使用 stage：角色與背景分開，Python 依演出畫布高度比例定位頭頂安全線、鞋底接地與牆地交界；只有使用者明確要求才選 plain／preserve。建立後用 documents --show 按章節讀取未讀指引。Python 在單次執行內負責工作流等待、輪詢及斷線處理，Codex 只接收該執行的結果，不額外查詢服務。視覺檢查預設直接讀既有圖檔，不把額外審查圖、轉檔或瀏覽器操作列為每個動作的固定步驟；只有具體疑點無法由既有資料釐清時，才依執行指引增加最少必要的輔助檢查；ZIP 交付使用 run 回傳的完整性摘要，介面及欄位集中定義於上述執行指引。
+建立計畫使用固定牆地場地。角色與背景分開，Python 依演出畫布高度比例定位頭頂安全線、鞋底接地與牆地交界。建立後用 documents --show 按章節讀取未讀指引。Python 在單次執行內負責工作流等待、輪詢及斷線處理，Codex 只接收該執行的結果，不額外查詢服務。視覺檢查預設直接讀既有圖檔，不把額外審查圖、轉檔或瀏覽器操作列為每個動作的固定步驟；只有具體疑點無法由既有資料釐清時，才依執行指引增加最少必要的輔助檢查；ZIP 交付使用 run 回傳的完整性摘要，介面及欄位集中定義於上述執行指引。
 
-正常參數與提示詞使用 request、初始圖使用 prepare-pose，已確認的靜態站姿使用 register-pose、鏡頭補償使用 enable-camera；不手改計畫階段結構。版面座標先取 region_proposals 候選再確認，跨姿態 preserve 共用 reference_geometry。檢查直接使用原檔及數值結果，ZIP 依資料流驗證必需素材；各入口定義集中於對應執行指引。
+正常參數與提示詞使用 request、初始圖使用 prepare-pose，已確認的靜態站姿使用 register-pose；不手改計畫階段結構。版面座標先取 region_proposals 候選再確認，跨姿態共用 reference_geometry。檢查直接使用原檔及數值結果，ZIP 依資料流驗證必需素材；各入口定義集中於對應執行指引。
 
 首次使用或環境變更時，讀取 [環境與工作流對接](references/setup.md)。
 
@@ -41,13 +41,14 @@ description: 使用本機 ComfyUI 將角色參考圖製作成各姿態的 Idle �
 
 編寫前段提示詞時，讀取 [前段提示詞參考](references/prompts.md)。依建立新姿態或微調既有姿態選圖，使用可替換的姿態與動作版型；先判斷動作是否容易生成特效，再選擇省略效果段、白色打擊或白色尾跡樣板。優先考慮可去除性，保持與人物及裝備分離。該指引包含 H3 基本格式、模型技能可用時的銜接及視覺檢查方式，不依賴本次對話或開發者的本機提示詞檔案。
 
-取得影片後，依 [影格表與預覽](references/spritesheet.md)及正式執行計畫完成 segment → cleanup → selection → finish → package。原始分析遮罩只用於選段；確認完整區間後，cleanup 對區間內全部來源影格做必要 Refine／去特效，再逐格產生 Alpha。清理結果通過檢查後，selection 才用這批透明影格執行自適應選幀與等時播放分配；finish 直接使用已清理的選中影格裁切、拼表與預覽，不重新 Refine 或去背。保留原始幀號、PTS、共同尺度與各格位移。跳躍也依此順序，清理完整空中區間後才分別自適應取樣上升與下落，組裝時共用腰部定位與裁切。切點與腰部定位見 [跳躍與空中處理](references/airborne.md)。
+取得影片後，依 [影格表與預覽](references/spritesheet.md)及正式執行計畫完成 segment → cleanup → selection → finish → package。原始分析遮罩只用於選段；確認完整區間後，cleanup 對區間內全部來源影格做必要 Refine／去特效，再逐格產生 Alpha。清理結果通過檢查後，selection 才用這批透明影格執行自適應選幀與等時播放分配；finish 直接使用已清理的選中影格裁切、拼表與預覽，不重新 Refine 或去背。保留原始幀號、PTS、共同尺度與各格位移。跳躍也依此順序，清理完整空中區間後才分別自適應取樣上升與下落，組裝時共用腰部定位與裁切。所有跳躍在 finish 都逐幀對齊腰部 X、Y。切點與腰部定位見 [跳躍與空中處理](references/airborne.md)。
 
 `loop`、`return_to_start`、`hold_end_pose` 共用自適應選幀與等時播放序列，預設每輪 1 秒。最終序列 N 格就以 N FPS 播放；以補入來源影格或重複引用同格表達節奏，不設定固定 FPS，也不延長總長。三類各自的循環接點、返回姿勢及結束姿勢各有對應規則。本機 animation.json 保存 playback.sequence 與 fps；交付使用 TXT 說明播放資料，不封存 JSON。GIF 是相同序列的時間量化預覽。完整規則見[影格表與預覽](references/spritesheet.md#等時播放序列)。
 
-真人 CFR 的返回起始／保持結束姿態動作，優先依[正式姿態選幀](references/pose-sampling.md)設定 sampling_method=pose，讓 Python 一次完成選段、主要姿態、遮擋影像補充、節奏補幀與時間分配；不手選格號、指定格數或逐片調門檻。Loop、跳躍分段與其他畫風保留各自入口，不把本方法默認擴散。多張影片參考的牆地不一致時，依[影片生成](references/generation.md)的 keyframe_background 統一背景，不重繪人物裝備。首次生成預設約 3 秒，來源至少需要一次完整可用的演出。
+清理完成後依[共同選幀與節奏補幀](references/spritesheet.md#等時播放序列)處理。有效區間 12 幀以內完整保留，超過才抽幀，優先檢查較長的過渡跨度。
 
-觀察到地面來源有垂直鏡頭漂移且具可靠固定背景時，選幀後、成品組裝前依 [背景鏡頭補償](references/camera-alignment.md) 處理；不以固定人體部位代替背景參照。
+多張影片參考的牆地不一致時，依[影片生成](references/generation.md)的 keyframe_background 統一背景，不重繪人物裝備。首次生成預設約 3 秒，來源至少需要一次完整可用的演出。
+
 
 依[交付指引](references/execution.md#成品交付)展示來源影片、GIF 預覽、影格表與素材 ZIP。ZIP 附實際影片輸入圖、ComfyUI 操作 TXT、影格選取說明 TXT 及完整來源逐幀圖片，不收錄 JSON；工作流與分析中間資料保留本機。
 

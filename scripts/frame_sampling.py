@@ -42,16 +42,14 @@ class AdaptiveScorer:
                 best = (key, i)
         return best
 
-    def select(self, threshold, count=None, anchors=()):
+    def select(self, threshold, anchors=()):
         if not math.isfinite(threshold) or threshold < 0:
             raise ValueError('Threshold must be finite and nonnegative')
-        if count is not None and (type(count) is not int or not 2 <= count <= len(self.images)):
-            raise ValueError('Sampling interval must contain at least count frames')
         last = len(self.images) - 1
         selected={0,last}
         for i in anchors:
             if not 0<=i<=last:raise ValueError('Anchor outside interval')
-            if count is None or len(selected)<count:selected.add(i)
+            selected.add(i)
         ordered=sorted(selected)
         spans={(a,b):self.candidate(a,b) for a,b in zip(ordered,ordered[1:])}
         trace=[]
@@ -61,10 +59,7 @@ class AdaptiveScorer:
             if not available:
                 reason = 'source_exhausted'
                 break
-            if count is not None and len(selected) >= count:
-                reason = 'explicit_count'
-                break
-            if count is None and residual <= threshold:
+            if residual <= threshold:
                 reason = 'all_local_scores_within_tolerance'
                 break
             (a, b), best = max(available, key=lambda item: item[1][0])
@@ -75,79 +70,6 @@ class AdaptiveScorer:
             spans[a, i], spans[i, b] = self.candidate(a, i), self.candidate(i, b)
         return dict(indices=sorted(selected), count=len(selected), threshold=threshold,
                     max_remaining_score=residual, stop_reason=reason, insertions=trace)
-
-
-class CurveScorer(AdaptiveScorer):
-    """Source-feature reconstruction error, without generating delivery frames."""
-    def __init__(self,images,method,times):
-        super().__init__(images)
-        import numpy as np
-        if method not in ('linear','cubic'):raise ValueError('Unknown curve method')
-        self.np=np;self.method=method
-        self.interval_errors={}
-        self.times=np.asarray(times,dtype=float)
-        if len(times)!=len(images) or np.any(np.diff(self.times)<=0):
-            raise ValueError('Curve fitting requires increasing source timestamps')
-        self.values=np.asarray([np.asarray(im,dtype=float) for im in self.images])
-        if self.values.ndim==3:self.values=self.values[...,None]
-
-    def tangent(self,index):
-        a=max(0,index-1);b=min(len(self.images)-1,index+1)
-        return (self.values[b]-self.values[a])/(self.times[b]-self.times[a])
-
-    def select(self,threshold,count=None,anchors=()):
-        result=super().select(threshold,count,anchors)
-        result['pruning']={'removed':[],'initial_count':result['count']}
-        if count is not None:return result
-        selected=result['indices'];protected={0,len(self.images)-1,*anchors}
-        while True:
-            choices=[]
-            for position,index in enumerate(selected[1:-1],1):
-                if index in protected:continue
-                candidate=self.candidate(selected[position-1],selected[position+1])
-                error=candidate[0][0] if candidate else 0
-                if error<=threshold:choices.append((error,index,position))
-            if not choices:break
-            error,index,position=min(choices)
-            selected.pop(position)
-            result['pruning']['removed'].append({'frame':index,'merged_error':error})
-        result['count']=len(selected)
-        result['max_remaining_score']=max((self.candidate(a,b)[0][0] for a,b in zip(selected,selected[1:]) if b>a+1),default=0)
-        result['pruning']['stop_reason']='no_removable_frame_within_tolerance'
-        result['error_model']='max_curve_and_ordered_hold'
-        result['interval_errors']=[dict(left=a,right=b,**self.interval_errors[a,b])
-                                  for a,b in zip(selected,selected[1:]) if b>a+1]
-        return result
-
-    def candidate(self,a,b):
-        if b<=a+1:return None
-        np=self.np;span=self.times[b]-self.times[a];best=None
-        # Match the ordered source-time assignment used by the displayed sprites.
-        weights=[self.times[k+1]-self.times[k] for k in range(a,b)]
-        left=[self.distance(a,k)*weights[k-a] for k in range(a,b)]
-        right=[self.distance(k,b)*weights[k-a] for k in range(a,b)]
-        cost=sum(right);splits=[]
-        for cut in range(a+1,b+1):
-            cost+=left[cut-a-1]-right[cut-a-1]
-            splits.append((round(float(cost),12),abs(cut-(a+b+1)/2),cut))
-        cut=min(splits)[2];curve_max=hold_max=0
-        for i in range(a+1,b):
-            t=(self.times[i]-self.times[a])/span
-            if self.method=='linear':predicted=(1-t)*self.values[a]+t*self.values[b]
-            else:
-                predicted=((2*t**3-3*t**2+1)*self.values[a]+(t**3-2*t**2+t)*span*self.tangent(a)
-                           +(-2*t**3+3*t**2)*self.values[b]+(t**3-t**2)*span*self.tangent(b))
-            predicted=np.clip(predicted,0,255)
-            actual=self.values[i];delta=np.abs(actual-predicted)
-            energy=max(actual.sum(),predicted.sum(),1)
-            score=delta.sum()/energy
-            hold=self.distance(a,i) if i<cut else self.distance(i,b)
-            curve_max=max(curve_max,float(score));hold_max=max(hold_max,hold)
-            score=max(score,hold)
-            key=(round(float(score),6),self.distance(i-1,i),-abs(t-.5),-i)
-            if best is None or key>best[0]:best=(key,i)
-        self.interval_errors[a,b]={'curve_error':round(curve_max,6),'hold_error':round(hold_max,6),'source_cut':cut}
-        return best
 
 
 def extent_anchors(images):
@@ -165,19 +87,6 @@ def extent_anchors(images):
         tied=[i for v,i in scored if v==value]
         candidates.append((value/dimension,tied[len(tied)//2]))
     return list(dict.fromkeys(i for _,i in sorted(candidates,reverse=True)))
-
-
-def adaptive_indices(images, count=None, quality='compact'):
-    result = AdaptiveScorer(images).select(PROFILES[quality], count)
-    return result['indices'], result['max_remaining_score']
-
-
-def source_weights(indices, start, end):
-    """CFR index coverage for explicit callers; video sampling uses actual PTS."""
-    if len(indices) < 2 or indices != sorted(set(indices)) or indices[0] != start or indices[-1] != end:
-        raise ValueError('Timing samples must include ordered endpoints')
-    edges = [start - .5] + [(a + b) / 2 for a, b in zip(indices, indices[1:])] + [end + .5]
-    return [b - a for a, b in zip(edges, edges[1:])]
 
 
 def weighted_timings(seconds, weights):
@@ -211,53 +120,132 @@ def pose_timing(images, indices, clock, start, end):
     return weights,{'method':'ordered_pose_similarity','source_bins':[[a,b] for a,b in zip(edges,edges[1:])]}
 
 
-def sample_video(video, start, end, count=None, motion_type=None, loop=False,
+FULL_INTERVAL_LIMIT = 12
+
+
+def supplement_spans(indices, times, exposures, distance, tolerance, *, cycle=None, excluded=()):
+    """Check wider source spans first and accept meaningful weighted error reductions."""
+    selected = sorted(set(indices))
+    excluded = set(excluded)
+    size = len(times)
+
+    def timestamp(i):
+        return times[i % size] + (i // size) * (cycle or 0)
+
+    def measure(points):
+        errors = []
+        for i in range(points[0] + 1, points[-1]):
+            if i % size in excluded:
+                continue
+            nearest = min(points, key=lambda j: abs(timestamp(j) - timestamp(i)))
+            errors.append((distance(i % size, nearest % size), exposures[i % size]))
+        return sum(error ** 2 * weight for error, weight in errors), max(
+            (error for error, _ in errors), default=0)
+
+    added = []
+    while True:
+        ends = selected[1:] + ([selected[0] + size] if cycle else [])
+        spans = sorted(zip(selected, ends), key=lambda pair: -(pair[1] - pair[0]))
+        for left, right in spans:
+            candidates = [i for i in range(left + 1, right) if i % size not in excluded]
+            before, peak = measure([left, right])
+            if not candidates or before <= 1e-12 or (len(selected) >= 7 and peak <= tolerance):
+                continue
+            after, index = min((measure([left, i, right])[0], i) for i in candidates)
+            if after >= .85 * before:
+                continue
+            added.append(index % size)
+            selected = sorted([*selected, index % size])
+            break
+        else:
+            return selected, added
+
+
+def adaptive_rhythm(scorer, times, exposures, tolerance, *, anchors=(), cycle=None):
+    """Select representative poses and fill the widest gaps using source timing."""
+    selection = scorer.select(tolerance, anchors=anchors)
+    size = len(times)
+    primary = [index for index in selection['indices'] if index < size]
+    selected, added = supplement_spans(
+        primary, times, exposures, scorer.distance, tolerance, cycle=cycle)
+    selection.update(primary_indices=primary, indices=selected, count=len(selected),
+                     span_supplements=added, method='adaptive_rhythm')
+    return selected, selection
+
+
+def sample_video(video, start, end, motion_type,
                  seconds=None, quality='compact',foreground=None,
-                 sampling_method='novelty', *, pose_only=False):
-    from spritesheet import sample_indices
+                 *, pose_only=False):
     if quality not in PROFILES:
         raise ValueError('Unknown sampling quality')
-    if sampling_method not in ('novelty','linear','cubic'):raise ValueError('Unknown sampling method')
-    if motion_type not in (None, 'loop', 'return_to_start', 'hold_end_pose'):
+    if motion_type not in ('loop', 'return_to_start', 'hold_end_pose'):
         raise ValueError('Unknown motion type')
-    if motion_type is None:
-        count = min(8, end-start+1) if count is None else count
-        return sample_indices(start, end, count, loop), {'strategy': 'uniform'}
     seconds = 1 if seconds is None else seconds
+    if motion_type != 'loop' and 0 <= start <= end and end - start + 1 <= FULL_INTERVAL_LIMIT:
+        clock = FrameClock.read(video)
+        if end >= len(clock.pts):
+            raise ValueError('Sampling interval extends beyond source video')
+        indices = list(range(start, end + 1))
+        from equal_playback import from_sequence
+        _, playback = from_sequence(indices, seconds)
+        return indices, dict(strategy='full_interval', analysis_frames=len(indices),
+                             review_required=True, **playback,
+                             source_timestamps_seconds=[float(clock.boundary(i)) for i in indices])
     from select_segment import features
     images, _ = features(video, start, end, full_rate=True,
                          subject_only=motion_type in ('return_to_start','loop'),foreground=foreground,
                          horizontal_background=motion_type=='loop')
     if motion_type == 'loop':
-        if sampling_method != 'novelty':
-            raise ValueError('Loop uses circular novelty sampling')
-        from loop_sampling import select
+        from loop_sampling import exclude_closing_frame
         from equal_playback import from_sequence
-        clock=FrameClock.read(video)
-        durations=[float(clock.boundary(i+1)-clock.boundary(i)) for i in range(start,end+1)]
-        chosen,selection=select(images,durations,PROFILES[quality],seconds,count)
+        clock = FrameClock.read(video)
+        durations = [float(clock.boundary(i+1)-clock.boundary(i)) for i in range(start,end+1)]
+        if len(images) < 2:
+            raise ValueError('A loop requires at least two animated source frames')
+        source = list(range(len(images)))
+        complete, check = exclude_closing_frame(images, dict(source_sequence=source,
+            slots=len(source), cells=len(source), phase=0), {})
+        effective = complete['source_sequence']
+        if len(effective) <= FULL_INTERVAL_LIMIT:
+            chosen, selection = complete, dict(method='full_interval', **check)
+            selection.update(count=len(effective), playback_frames=len(effective), source_phase=0)
+        else:
+            size = len(effective)
+            times = [float(clock.center(start+i)) for i in effective]
+            active = [images[i] for i in effective]
+            selected, selection = adaptive_rhythm(
+                AdaptiveScorer([*active, active[0]]), times, durations[:size],
+                PROFILES[quality], cycle=sum(durations[:size]))
+            if len(selected) < 2:
+                raise ValueError('No distinct moving pose found in the loop; review the source interval')
+            selection['source_endpoint'] = check['endpoint_exclusion']
+            chosen, selection = exclude_closing_frame(active, dict(
+                source_sequence=selected, slots=len(selected), cells=len(selected), phase=0), selection)
+            selection.update(count=chosen['cells'], playback_frames=chosen['slots'], source_phase=chosen['phase'])
+            selection['span_supplements'] = [start+i for i in selection['span_supplements']]
         endpoint=selection['endpoint_exclusion']
         for key in ('first','last','removed_source_index','remaining_last'):
             if key in endpoint:endpoint[key]+=start
         endpoint['index_space']='source_video_frame'
         sequence=[start+i for i in chosen['source_sequence']]
         indices,playback=from_sequence(sequence,seconds)
-        playback['playback'].update(source_phase_offset=chosen['phase'],count_basis='quality_constrained_circular_knee')
+        playback['playback'].update(source_phase_offset=chosen['phase'],count_basis=selection['method'])
         selection['indices']=[i-start for i in indices]
         return indices,dict(strategy='circular_equal_clock',quality=quality,selection=selection,
             timing_assignment=dict(method=selection['method'],phase_origin_offset=chosen['phase'],
                 clock_mode=selection['clock_mode'],endpoint_exclusion=selection['endpoint_exclusion'],
                 error_scope=selection.get('error_scope','adaptive_selection'),
-                max_reconstruction_error=chosen['max_error'],virtual_endpoint_exported=False),
+                max_reconstruction_error=chosen.get('max_error'),virtual_endpoint_exported=False),
             analysis_frames=len(images),review_required=True,**playback)
-    anchors=extent_anchors(images) if motion_type=='return_to_start' and sampling_method=='novelty' else []
+    anchors = extent_anchors(images) if motion_type == 'return_to_start' else []
     clock = FrameClock.read(video)
-    scorer=(AdaptiveScorer(images) if sampling_method=='novelty' else
-            CurveScorer(images,sampling_method,[float(clock.boundary(i)) for i in range(start,end+1)]))
-    selection = scorer.select(PROFILES[quality], count, anchors)
-    selection['method']=sampling_method
-    selection['extent_anchors']=anchors
-    indices = [start + i for i in selection['indices']]
+    selected, selection = adaptive_rhythm(
+        AdaptiveScorer(images), [float(clock.center(i)) for i in range(start,end+1)],
+        [float(clock.boundary(i+1)-clock.boundary(i)) for i in range(start,end+1)],
+        PROFILES[quality], anchors=anchors)
+    selection['span_supplements'] = [start+i for i in selection['span_supplements']]
+    selection['extent_anchors'] = anchors
+    indices = [start+i for i in selected]
     if pose_only:
         return indices, dict(strategy='local_novelty', quality=quality,
                              analysis_frames=len(images), selection=selection,
@@ -268,8 +256,7 @@ def sample_video(video, start, end, count=None, motion_type=None, loop=False,
                 analysis_size=list(images[0].size),selection=selection,
                 review_required=True,timing_assignment=timing_assignment)
     from equal_playback import build
-    indices,playback=build(indices,weights,seconds,images=images,start=start,
-                           bins=timing_assignment['source_bins'],clock=clock)
+    indices,playback=build(indices,weights,seconds)
     report.update(playback)
     report['source_timestamps_seconds']=[float(clock.boundary(i)) for i in indices]
     return indices, report

@@ -53,7 +53,7 @@ def compile_request(config,state,request,workspace):
             if set(parameters)-allowed:raise ValueError('Unknown stage parameters')
             step['args'].update(parameters)
             for field,prompt in values.get('prompts',{}).items():
-                if field not in allowed or field not in ('prompt_file','remove_effects_prompt_file'):
+                if field not in allowed or field != 'prompt_file':
                     raise ValueError('Stage does not accept this prompt field')
                 text=render(prompt);digest=hashlib.sha256(text.encode()).hexdigest()
                 target=Path(workspace)/'work/prompts'/task_id/stage_id/(field+'-'+digest+'.txt')
@@ -74,15 +74,6 @@ def missing_inputs(config,state):
             required=({'summary','video','output'} if step['operation']=='package' else
                 {name for name,p in inspect.signature(OPERATIONS[step['operation']]).parameters.items()
                  if p.default is inspect.Parameter.empty})
-            if step['operation']=='geometry' and step.get('args',{}).get('stage','layout')=='layout':
-                required.add('side')
-                if step['args'].get('background_mode')=='preserve':required.update(('subject_box','ground_anchor'))
-                if step['args'].get('background_mode')=='stage':required.add('ground_anchor')
-            if step['operation']=='selection' and step.get('args',{}).get('sampling_method')=='pose':
-                if step['args'].get('indices') is None:required.discard('seconds')
-                if not (step['args'].get('pose') or {}).get('model'):required.add('pose.model')
-            if step['operation'] in ('finish','jump_finish') and step.get('args',{}).get('refine_required') is False:
-                required.discard('prompt_file')
             if step['operation']=='interval_cleanup':required.discard('background_profile')
             if step['operation']=='interval_cleanup' and (step['args'].get('refine_required') is True or step['args'].get('background_profile') is None):
                 required.add('prompt_file')

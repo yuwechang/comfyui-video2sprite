@@ -44,7 +44,7 @@ def load_reference(path):
     return image, config['waist_roi']
 
 
-def align_selected(frames, indices, reference, roi, job, overrides=None, max_error=.25):
+def align_selected(frames, indices, reference, roi, job, overrides=None, max_error=.25, *, align_x=False):
     validate_roi(reference, roi)
     if not math.isfinite(max_error) or not 0 <= max_error <= 1:
         raise ValueError('Maximum match error must be between 0 and 1')
@@ -71,6 +71,12 @@ def align_selected(frames, indices, reference, roi, job, overrides=None, max_err
             record['source'] = 'python'
         record.update(source_frame_index=index, dy=round((roi[1]+roi[3])/2-record['y']))
         records.append(record)
+    reference_x = (roi[0]+roi[2])/2
+    if align_x:
+        for record in records:
+            record['dx'] = round(reference_x-record['x'])
+    left = min(r.get('dx',0) for r in records)
+    right = max(r.get('dx',0) for r in records)
     minimum = min(r['dy'] for r in records)
     maximum = max(r['dy'] for r in records)
     frames_out = []
@@ -78,8 +84,8 @@ def align_selected(frames, indices, reference, roi, job, overrides=None, max_err
         original = folder/'selected'/f'{order:03d}.png'
         original.parent.mkdir(exist_ok=True)
         frame.save(original)
-        canvas = Image.new('RGB', (frame.width, frame.height+maximum-minimum), reference.getpixel((0, 0)))
-        canvas.paste(frame.convert('RGB'), (0, record['dy']-minimum))
+        canvas = Image.new('RGB', (frame.width+right-left, frame.height+maximum-minimum), reference.getpixel((0, 0)))
+        canvas.paste(frame.convert('RGB'), (record.get('dx',0)-left, record['dy']-minimum))
         target = folder/'aligned'/f'{order:03d}.png'
         target.parent.mkdir(exist_ok=True)
         canvas.save(target)
@@ -88,7 +94,9 @@ def align_selected(frames, indices, reference, roi, job, overrides=None, max_err
     result = {'anchor': 'waist', 'reference_roi': roi, 'source_size': list(reference.size),
               'reference_sha256': hashlib.sha256(reference.tobytes()).hexdigest(),
               'canvas_padding_top': -minimum, 'matches': records, 'needs_review': needs_review,
-              'reference_point_aligned': [(roi[0]+roi[2])/2, (roi[1]+roi[3])/2-minimum]}
+              'reference_point_aligned': [reference_x-left, (roi[1]+roi[3])/2-minimum]}
+    if align_x:
+        result.update(horizontal_alignment=True, canvas_padding_left=-left)
     (folder/'alignment.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
     columns = min(6, len(frames))
     contact = Image.new('RGB', (columns*192, math.ceil(len(frames)/columns)*220), 'white')
@@ -97,6 +105,9 @@ def align_selected(frames, indices, reference, roi, job, overrides=None, max_err
         im = frame.convert('RGB')
         y = round(result['reference_point_aligned'][1])
         ImageDraw.Draw(im).line((0, y, im.width, y), fill='cyan', width=2)
+        if align_x:
+            x = round(result['reference_point_aligned'][0])
+            ImageDraw.Draw(im).line((x, 0, x, im.height), fill='cyan', width=2)
         im.thumbnail((188, 190))
         x, y = i%columns*192, i//columns*220
         contact.paste(im, (x+(192-im.width)//2, y+25))

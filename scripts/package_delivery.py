@@ -1,7 +1,7 @@
 """Bundle explicit production assets, source frames and final animation into a ZIP.
 
 Manifest JSON: {"video": "source.mp4",
-"animations": {"with_effects": "with/animation.json", "without_effects": "without/animation.json"},
+"animations": {"clean": "clean/animation.json"},
 "files": {"input/reference.png": "character.png", "prompts/video.txt": "prompt.txt"}}.
 Relative input paths resolve from the local manifest directory. Animation paths
 resolve from their report directory. JSON reports and archive inventory stay local.
@@ -52,7 +52,7 @@ def selected_indices(report):
 
 
 def animation_assets(animation, report, result_dir, frame_dir):
-    """Use the same portable stage exporter for single and paired deliveries."""
+    """Use the same portable stage exporter for raw and named clean deliveries."""
     assets = {result_dir + '/spritesheet.png': source_file(report['sheet'], animation.parent),
               result_dir + '/preview.gif': source_file(report['preview'], animation.parent)}
     # Export the engine-facing result, not workflow and analysis job records.
@@ -132,14 +132,13 @@ def package(manifest_path, output):
     config = read_json(manifest_path)
     base = manifest_path.parent
     video = source_file(config['video'], base)
-    paired = 'animations' in config
-    if paired:
-        if 'animation' in config or set(config['animations']) not in ({'clean'}, {'with_effects', 'without_effects'}):
-            raise ValueError('animations must specify clean only, or with_effects and without_effects')
+    named_clean = 'animations' in config
+    if named_clean:
+        if 'animation' in config or set(config['animations']) != {'clean'}:
+            raise ValueError('animations must specify clean only')
         entries = [(name, source_file(config['animations'][name], base),
                     'variants/' + name, 'frames/' + name)
-                   for name in (('clean',) if set(config['animations']) == {'clean'}
-                                else ('with_effects', 'without_effects'))]
+                   for name in ('clean',)]
     else:
         entries = [(None, source_file(config['animation'], base), 'result', 'frames')]
     video_name = 'video/source' + video.suffix.lower()
@@ -151,18 +150,14 @@ def package(manifest_path, output):
         current = selected_indices(report)
         if indices is None:
             indices, first = current, report
-        if paired:
+        if named_clean:
             if report.get('effect_variant') != name:
                 raise ValueError('Animation effect_variant does not match manifest label')
             required_fields=['final_frames','anchor_px','anchor_type','delivery_scale']
             required_fields+=(['background_profile'] if report.get('image_edit_performed') is False else ['refinement_prompt'])
             for field in required_fields:
                 if field not in report:
-                    raise ValueError(f'Paired delivery requires {field} in each animation')
-            for field in ('sample_indices', 'frame_durations_ms', 'motion_type', 'frame_scale'):
-                if field not in report or report[field] != first.get(field):
-                    raise ValueError(f'Effect variants differ in {field}')
-        if paired:
+                    raise ValueError(f'Clean delivery requires {field}')
             verify_animation(report, animation.parent)
         stage_assets, portable = animation_assets(animation, report, result_dir, frame_dir)
         assets.update(stage_assets)
@@ -224,8 +219,8 @@ def package(manifest_path, output):
                      'all_frames': {'directory': 'frames/all', 'count': len(paths)},
                      'selected_frames': selected, 'frame_index_origin': 0,
                      'selected_frame_stage': 'original source frames before scaling and crop'}
-        if paired:
-            inventory.update(animations=reports, display_order=list(config['animations']) if set(config['animations']) == {'clean'} else ['with_effects', 'without_effects'])
+        if named_clean:
+            inventory.update(animations=reports, display_order=['clean'])
         else:
             inventory['animation'] = reports[None]
         pending = folder / 'delivery.zip'
@@ -260,7 +255,7 @@ def package(manifest_path, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--manifest', required=True,
-                        help='JSON with video, animations (paired) or animation (single), and explicit files mapping')
+                        help='JSON with video, animations (clean) or animation, and explicit files mapping')
     parser.add_argument('--output', required=True)
     args = parser.parse_args()
     try:

@@ -70,7 +70,7 @@ def inspect_result(result, folder):
                             'anchor_px': report['anchor_px'], 'delivery_scale': report['delivery_scale']}
             pictures.append(report['sheet'])
             from review_metrics import refinement_checks
-            comparison=refinement_checks(report,folder/(name+'-comparison'))
+            comparison=refinement_checks(report)
             checks[name]['refine_comparison']=comparison
             for order,entry in enumerate(comparison['frames']):
                 if entry['flags'] or order in comparison['representative_orders']:
@@ -88,7 +88,7 @@ def inspect_result(result, folder):
                 'start':result['start'],'end':result['end'],
                 'size':result['size'],'image_edit_performed':result['image_edit_performed']}
         from review_metrics import refinement_checks
-        checks['refine_comparison']=refinement_checks({'refinement':result['records']},folder/'comparison')
+        checks['refine_comparison']=refinement_checks({'refinement':result['records']})
     elif 'segment_file' in result:
         checks={k:result[k] for k in ('start','end','motion_type','source_checks')}
         checks['source_video']=result['video']
@@ -98,8 +98,6 @@ def inspect_result(result, folder):
                   'source_bounds':result.get('source_checks'),
                   'sampling':result.get('sampling'),
                   'review_focus':['action coverage','key extension poses','actual effects','start/end connection']}
-        if result.get('camera_alignment'):
-            checks['camera_alignment']=result['camera_alignment']
     elif 'cropped_frames' in result:
         pictures.extend(result['cropped_frames'])
         checks = {'indices': result['sample_indices'], 'durations_ms': result['frame_durations_ms']}

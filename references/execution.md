@@ -18,8 +18,8 @@
 | 來源影片 | generation.md「影片輸入與首尾幀」「動作提示詞與時長」「提交與接續」「來源影片驗收」 | workflow_ops.video → generate.py；需要時 keyframe_background.py |
 | 來源範圍與動作區間 | spritesheet.md「動作類型與區間」 | workflow_ops.source／selection → check_video_bounds.py、select_segment.py |
 | 全區間必要清理與去背 | spritesheet.md「全區間清理」 | interval_cleanup.py、finish_animation.py refine_frames、process_image.py |
-| 選幀與等時播放 | spritesheet.md「依動作類型選幀與保留節奏」「等時播放序列」／pose-sampling.md | frame_sampling.py／loop_sampling.py；真人姿態入口 pose_sampling.py → pose_keyframes.py → pose_transitions.py；最終 equal_playback.py（一般動作過渡素材由 linear_supplements.py 計算） |
-| 定位與成品組裝 | spritesheet.md「成品定位與組裝」、airborne.md「腰部垂直定位」、camera-alignment.md | finish_animation.py finish_refined；依條件使用 airborne_pipeline.py／camera_alignment.py |
+| 選幀與等時播放 | spritesheet.md「依動作類型選幀與保留節奏」「等時播放序列」 | frame_sampling.py／loop_sampling.py；最終 equal_playback.py |
+| 定位與成品組裝 | spritesheet.md「成品定位與組裝」、airborne.md「腰部垂直定位」 | finish_animation.py finish_refined；依條件使用 airborne_pipeline.py |
 | 影格表與 GIF | spritesheet.md | spritesheet.py |
 | ZIP 與兩份 TXT | 本頁「成品交付」 | execution_plan.py package → material_contract.py、delivery_guide.py、package_delivery.py |
 | 聊天展示 | 本頁「成品交付」 | 來源影片、GIF、PNG、ZIP；需要展示倍率時 display_previews.py |
@@ -27,7 +27,7 @@
 表中的內部模組由正式計畫呼叫，不由 Codex 另外編排流程。各階段的素材、參數與必要審查透過計畫資料流銜接；測試驗證這些行為，不構成第二套製作流程。
 
 
-真人動作的姿態選幀使用[正式入口](pose-sampling.md)的 selection.sampling_method=pose 與 pose 模型設定；seconds=null 使用預設 1 秒。run 直接接續整套算法，不讓 Codex 個別編排內部姿態與過渡計算、手搬 indices 或事後調格數。既有 Loop、跳躍與外觀取樣不受影響。
+
 
 以下 `python` 代表已確認可用的直譯器；腳本路徑換成 Skill 安裝絕對路徑，工作目錄是使用者的工作資料夾。
 
@@ -49,7 +49,6 @@ python scripts/execution_plan.py --plan work/execution.json create-video --video
 
 預設 create 使用 background_mode=stage。GPT Image 產生角色姿態；Python 依[固定版型](image-processing.md#固定牆地場地預設)合成，透過 request 填入 layout.ground_anchor，同角色後續姿態沿用 reference_geometry。非透明輸入由 background_profile 提取 Alpha。video 的 keyframe_background 在提供尾幀或額外參考時統一場地。精靈圖尺度使用影片實際輸出高度換算。
 
-要保留初始圖的簡單背景與地面時，create 加 `--background-mode preserve`。程式直接建立 pose → layout，不加入透明 standing 編輯；用 request 填入 layout 的 subject_box、ground_anchor，bottom_ratio 預設 0.15。plain 模式使用透明參考的 standing 流程。extend 沿用計畫的背景模式，不手動刪改階段。多姿態共用尺度的 reference_geometry 由範本建立依賴；座標與 source_coordinate_scale 的用途見[圖片預處理](image-processing.md#保留原圖牆面與地面)。
 
 ## 沿用已準備好的影片首幀
 
@@ -73,7 +72,6 @@ python scripts/execution_plan.py --plan work/execution.json register-video-input
 
 video_i2v 的 values 為 description/soundscape/music；cleanup_alpha 為 preserve/effects；pose 為 target/preserve/background，必須填齊，不保留未替換變數。模型需要其他格式時可提供 `{"text":"完整實際提示詞"}`。這是內容入口，不代替動作類型、環境與效果的判斷，也不自動改 CFG 或其他工作流設定。需調整已產生候選的階段，使用 configure 並給新 output/job；修正失敗影格使用 repair。
 
-鏡頭補償使用 `python scripts/execution_plan.py --plan work/execution.json enable-camera --task TASK --regions-file work/regions.json`，由程式建立 selection → camera_alignment → finish 的引用與審查接點。只用於地面來源，須在 finish 執行前啟用，不手改階段陣列。
 
 ## 任務與階段資料
 
@@ -85,11 +83,13 @@ video_i2v 的 values 為 description/soundscape/music；cleanup_alpha 為 preser
 {"selection_file":{"from":"normal-idle.selection","key":"selection_file"},"effects_present":{"from":"normal-idle.selection","key":"review.values.effects_present"}}
 ```
 
-`from` 是 `task.stage`，`key` 是結果欄位路徑，陣列索引使用數字。只讀取已完成階段，不自行搜尋相似檔案。正式 operation：`camera_alignment`、`pose_reference`、`image`、`geometry`、`video`、`source`、`segment`、`jump_segment`、`interval_cleanup`、`selection`、`jump_selection`、`finish`、`jump_finish`、`corrections`、`frames`、`package`。這些介面串接既有功能，前後段模組不讀取角色計畫；協調層透過明確輸出同步角色索引。
+`from` 是 `task.stage`，`key` 是結果欄位路徑，陣列索引使用數字。只讀取已完成階段，不自行搜尋相似檔案。正式 operation：`pose_reference`、`image`、`geometry`、`video`、`source`、`segment`、`jump_segment`、`interval_cleanup`、`selection`、`jump_selection`、`finish`、`jump_finish`、`corrections`、`frames`、`package`。這些介面串接既有功能，前後段模組不讀取角色計畫；協調層透過明確輸出同步角色索引。
 
 一般資料流為姿態 → 共用尺度及版面 → 動作影片 → 來源概覽 → segment 選段與檢查 → cleanup 全區間必要清理、去特效及去背與檢查 → selection 選幀與檢查 → finish 裁切、拼表及 GIF 與檢查 → 打包。Idle 完成後擷取已選的完整來源畫布作後續輸入；不使用裁切後的小格。跳躍走同一流程，先確認上升起點、上升末幀、下落首幀與下落末幀，清理完整空中區間後才分別自適應選幀。兩段共用腰部定位與裁切。空中動作引用已保存的空中基準。
 
-`segment.args` 設定原始選段的 `motion_type`、`start`、`end`、`scale`、`foreground`；省略首尾時自動提出完整區間。segment 的 effects 審查保存 effects_present 與 refine_required。`cleanup`（operation=`interval_cleanup`）接收 segment_file、圖片／去背工作流、必要提示詞與上述審查布林值，逐格處理整個區間；保存原始幀號、PTS、共同畫布、尺度及每張清理圖的雜湊到 interval_file。缺格、檔案改變或來源不符時拒絕選幀。`selection.args` 從 cleanup 引用 `interval_file`，設定 `count`、`quality`、`seconds` 等取樣參數，不再變更已確認區間。需鎖定人工選擇時，填入遞增唯一的 `indices` 與對應 `frame_durations_ms`，不寫 Python 重組取樣。`hold_end_pose` 的明確索引須包含區間首尾。
+跳躍的 finish 一律逐幀對齊腰部 X、Y。原地、向前與向後跳都套用相同規則，上升與下落共用基準，成品格以腰部 X 為水平中心。
+
+`segment.args` 設定原始選段的 `motion_type`、`start`、`end`、`scale`、`foreground`；省略首尾時自動提出完整區間。segment 的 effects 審查保存 effects_present 與 refine_required。`cleanup`（operation=`interval_cleanup`）接收 segment_file、圖片／去背工作流、必要提示詞與上述審查布林值，逐格處理整個區間；保存原始幀號、PTS、共同畫布、尺度及每張清理圖的雜湊到 interval_file。缺格、檔案改變或來源不符時拒絕選幀。`selection.args` 從 cleanup 引用 `interval_file`，設定 `quality`、`seconds` 等取樣參數，不再變更已確認區間。需鎖定人工選擇時，填入遞增唯一的 `indices` 與對應 `frame_durations_ms`，不寫 Python 重組取樣。`hold_end_pose` 的明確索引須包含區間首尾。
 
 外部算法已算出 indices、只需展示其原始結果時，可明確設 `source_timing=true` 並省略 frame_durations_ms，由來源 PTS 中點覆蓋分配指定總長，採同一 20ms 量化程式。此入口不重選、不補幀，並記錄 timing_assignment；它是診斷展示的時間基準，不代表已完成節奏層。不能與明確逐格時間混用。
 
@@ -122,7 +122,7 @@ python scripts/execution_plan.py --plan work/execution.json configure --task TAS
 
 使用者要求查看未通過或待檢查的選幀結果時，可用 `execution_plan.py --plan PLAN preview-selection --task TASK --stage selection --output diagnostic.gif`。此入口直接以已保存的 selected_frames 與 frame_durations_ms 產生無限重播診斷 GIF，保留選幀資料的共同畫布；正式清理後選幀保持透明，原始診斷入口保持原背景。不重選、不再去背、不改 review 或任務狀態；須說明這是測試結果而非合格成品。它不是每次執行的固定步驟，也不能用假通過的 review 代替診斷展示。
 
-segment 審查的 values 保存 effects_present 與 refine_required 布林值，判斷範圍為整個選定區間。來源清楚、無需修復時 refine_required=false，cleanup 仍對每一格產生 Alpha；有重疊特效、色彩污染或需修復的模糊時為 true，先 Refine 再計算 Alpha，不套用原遮罩。cleanup 全部影格通過檢查後才選幀，finish 不再提交圖片工作流。跳躍同樣在 cleanup 完成影像處理。
+segment 審查的 values 保存 effects_present 與 refine_required 布林值，判斷範圍為整個選定區間。來源清楚、無需修復時 refine_required=false，cleanup 仍對每一格產生 Alpha；有重疊特效、色彩污染或需修復的模糊時為 true，先 Refine 再計算 Alpha，不套用原遮罩。cleanup 全部影格通過檢查後才選幀，finish 直接組裝清理後的素材。跳躍同樣在 cleanup 完成影像處理。
 
 需要補充已明確取得的實際素材時，用 `declare-materials --task TASK --file MATERIALS_JSON` 登錄角色名稱到檔案絕對路徑的對應；不掃描目錄。只允許未完成任務，不可覆寫既有角色名稱。影片設定、實際提交的工作流與任務紀錄可透過此入口保存在本機；登錄不表示會自動加入 ZIP。影格分析自動登錄原尺寸遮罩與來源索引對照。
 
@@ -230,5 +230,3 @@ python scripts/display_previews.py --manifest work/display-inputs.json --output 
 ```
 
 manifest 格式為 `{"animations":[{"id":"唯一識別字","label":"展示名稱","summary":"variants.json 的實際路徑"}]}`；相對 summary 路徑依 manifest 位置解析。不掃描資料夾猜成品，輸出使用新目錄。
-
-選幀後的背景鏡頭補償接點、輸入區域格式與檢查條件見[背景鏡頭補償](camera-alignment.md)，只有確認需要時插入，不為所有動作增加檢查階段。

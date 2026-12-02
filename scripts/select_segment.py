@@ -22,8 +22,8 @@ def features(video, start=None, end=None, full_rate=False, subject_only=False, h
         raise ValueError('Analysis interval requires 0 <= start <= end')
     engine = None
     if foreground is not None:
-        from subject_mask import SubjectMask,WorkflowMask
-        engine = WorkflowMask(**foreground) if 'profile' in foreground else SubjectMask(**foreground)
+        from subject_mask import WorkflowMask
+        engine = WorkflowMask(**foreground)
     scale = (1 if foreground and 'profile' in foreground else
              min(1,(1024 if engine else 96)/max(info['width'],info['height'])))
     size = tuple(max(1,round(info[k]*scale)) for k in ('width','height'))
@@ -106,10 +106,10 @@ def first_pose_return(head, tail, peak, minimum, pose_distance):
     return tail,limit
 
 
-def locate(images, kind, stride=1, count=None, stable_threshold=None):
+def locate(images, kind, stride=1, stable_threshold=None):
     if kind not in ('loop','return_to_start','hold_end_pose'):
         raise ValueError('Unknown motion type')
-    if (count is not None and (type(count) is not int or count<2)) or len(images)<4:
+    if len(images)<4:
         raise ValueError('Need at least two samples and four analysis frames')
     if stable_threshold is not None and (not math.isfinite(stable_threshold) or stable_threshold<0):
         raise ValueError('Stable threshold must be finite and nonnegative')
@@ -132,7 +132,7 @@ def locate(images, kind, stride=1, count=None, stable_threshold=None):
     threshold=stable_threshold if stable_threshold is not None else max(.008,min(.18,ordered[len(ordered)*35//100]*1.5))
     runs=stable_runs(motion,threshold)
     minimum=max(4 if kind=='loop' else 2,
-                math.ceil((count if count is not None else (4 if kind=='loop' else 2))/stride))
+                math.ceil((4 if kind=='loop' else 2)/stride))
     def movement(a,b):
         return max(distance(a,k) for k in range(a+1,b)) if b>a+1 else 0
     candidates=[]
@@ -293,12 +293,12 @@ def locate(images, kind, stride=1, count=None, stable_threshold=None):
             'stable_runs':[[x*stride,y*stride] for x,y in runs]}
 
 
-def select(video,kind,count=None,stable_threshold=None,foreground=None,mask_output=None):
+def select(video,kind,stable_threshold=None,foreground=None,mask_output=None):
     # Preserve source-frame resolution: fast loops can return between 12 FPS samples.
     images,stride=features(video,full_rate=True,
                           subject_only=kind in ('return_to_start','loop'),horizontal_background=kind=='loop',
                           foreground=foreground,mask_output=mask_output)
-    result=locate(images,kind,stride,count,stable_threshold)
+    result=locate(images,kind,stride,stable_threshold)
     if foreground is not None:
         result['foreground']={**foreground,'mask_output':str(Path(mask_output).resolve()) if mask_output else None}
         if mask_output:
@@ -311,15 +311,14 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('video')
     parser.add_argument('--motion-type',required=True,choices=('loop','return_to_start','hold_end_pose'))
-    parser.add_argument('--count',type=int,help='Optional explicit sample count, not a default segment length')
     parser.add_argument('--stable-threshold',type=float)
     parser.add_argument('--output')
-    parser.add_argument('--foreground-profile',help='JSON with model_dir, device, model for independent Python segmentation')
+    parser.add_argument('--foreground-profile',help='JSON with the ComfyUI mask profile and job path')
     parser.add_argument('--mask-output')
     args=parser.parse_args()
     try:
         foreground=json.loads(Path(args.foreground_profile).read_text(encoding='utf-8-sig')) if args.foreground_profile else None
-        result=select(args.video,args.motion_type,args.count,args.stable_threshold,foreground,args.mask_output)
+        result=select(args.video,args.motion_type,stable_threshold=args.stable_threshold,foreground=foreground,mask_output=args.mask_output)
         if args.output:
             path=Path(args.output);path.parent.mkdir(parents=True,exist_ok=True)
             path.write_text(json.dumps(result,indent=2),encoding='utf-8')

@@ -21,7 +21,7 @@ python scripts/execution_plan.py --plan work/execution.json run
 
 一般與戰鬥姿態均自動套用[視線與照明預設](prompts.md#視線與照明預設一般戰鬥靜態姿態共用)：分開指定身體、頭部及注視目標，統一中性柔光，不沿用參考場景的輪廓光或色光。使用者明確指定時才覆蓋。驗收將視線記入 pose、角色照明及跨姿態一致性記入 identity；未通過先修正，不接入 Python 場景合成。細節與停止條件集中於上述指引。
 
-提示詞骨架：將參考角色改成【目標站姿、支撐及肢體關係】；頭部及視線朝右，【自然站姿的側視／戰鬥姿態的軀幹角度】；保留身份、體型、服裝、配件與原媒材風格；完整全身、貼近人物構圖且只留小邊距。預設 stage 要求真正透明的完整角色；牆面、地面、接地位置與陰影由後續 Python 建立，不要求圖像工具控制交界像素。明確使用 preserve 才要求簡單牆面與地面，不同時要求透明背景。演出留白由後續 Python 建立，不在此要求寬幅或左右充足留白。欄位依當前可見內容填寫，不加入影片動作或後段效果處理。
+提示詞骨架：將參考角色改成【目標站姿、支撐及肢體關係】；頭部及視線朝右，【自然站姿的側視／戰鬥姿態的軀幹角度】；保留身份、體型、服裝、配件與原媒材風格；完整全身、貼近人物構圖且只留小邊距。預設 stage 要求真正透明的完整角色；牆面、地面、接地位置與陰影由後續 Python 建立，不要求圖像工具控制交界像素。演出留白由後續 Python 建立，不在此要求寬幅或左右充足留白。欄位依當前可見內容填寫，不加入影片動作或後段效果處理。
 
 初始姿態使用計畫的 prepare-pose 入口；一份 JSON 提供 reference 與 prompt。prompt 可用 pose 模板的 target、preserve、background，或提供完整 text。Python 寫入實際提示詞與請求，必須在呼叫圖像工具之前完成：
 
@@ -30,7 +30,7 @@ python scripts/execution_plan.py --plan work/execution.json prepare-pose --task 
 ```
 
 ```json
-{"reference":"character.png","prompt":{"template":"pose","values":{"target":"實際目標站姿、朝向及支撐關係","preserve":"身份、比例、服裝配件與原風格","background":"所選的透明或簡單地面背景"}}}
+{"reference":"character.png","prompt":{"template":"pose","values":{"target":"實際目標站姿、朝向及支撐關係","preserve":"身份、比例、服裝配件與原風格","background":"真正透明的背景"}}}
 ```
 
 使用回傳的 reference 與 prompt_text，透過 GPT Image 工具生成同一份實際提示詞要求的姿勢；透明背景使用工具的透明輸出選項。將工具回傳的實際本機產物登錄，不猜檔名：

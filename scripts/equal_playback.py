@@ -1,6 +1,5 @@
 """Engine playback is an equal-duration sequence; GIF is only its quantized preview."""
 import math
-from source_clock import allocate_ticks
 
 
 def gif_ticks(sequence, seconds):
@@ -45,41 +44,15 @@ def presentation(frames,durations,playback=None):
     return frames,durations
 
 
-def build(indices, weights, seconds, *, images=None, start=0, bins=None, clock=None):
-    """Reuse source proportions without a predetermined FPS/slot budget.
-
-    Source coverage supplies equal playback slots. Supplements minimize held
-    pose and real position error; an improvement/complexity knee stops adding
-    distinct cells. Remaining slots repeat cells. Primary poses stay fixed.
-    """
+def build(indices, weights, seconds):
+    """Assign equal playback slots using the selected source coverage."""
     if len(indices) != len(weights) or not indices or any(w <= 0 for w in weights):
         raise ValueError('Need a positive source coverage for every selected pose')
+    if list(indices) != sorted(set(indices)):
+        raise ValueError('Selected source frames must be unique and ordered')
     counts = [max(1, round(float(w / min(weights)))) for w in weights]
-    # Supplement selection never changes this playback budget. Validate it
-    # before optimizing source cells or touching any analysis data.
-    gif_ticks(list(range(sum(counts))),seconds)
-    primary = list(indices)
-    groups=[[i] for i in indices];supplementation=None
-    if images is not None and bins is not None:
-        from linear_supplements import select
-        groups,supplementation=select(images,indices,counts,bins,start,clock=clock)
-    frames, repeats = [], []
-    for position, (representative, budget) in enumerate(zip(indices, counts)):
-        chosen=groups[position]
-        bounds=bins[position] if bins else None
-        if len(chosen) == 1:
-            allocation = [budget]
-        else:
-            left,right = bounds
-            edges = ([clock.boundary(left)] + [(clock.center(a)+clock.center(b))/2
-                     for a,b in zip(chosen,chosen[1:])] + [clock.boundary(right)]) if clock else (
-                     [left] + [(a+b)/2 for a,b in zip(chosen,chosen[1:])] + [right])
-            allocation = allocate_ticks([b-a for a,b in zip(edges,edges[1:])],budget)
-        frames.extend(chosen)
-        repeats.extend(allocation)
-    if frames != sorted(set(frames)):
-        raise ValueError('Supplemented cells must stay in ordered, disjoint source bins')
-    sequence = [cell for cell,count in enumerate(repeats) for _ in range(count)]
+    frames = list(indices)
+    sequence = [cell for cell,count in enumerate(counts) for _ in range(count)]
     durations = cell_timings(sequence, seconds, len(frames))
     total_weight = float(sum(weights))
     ideal_edges = [0.0]
@@ -89,7 +62,7 @@ def build(indices, weights, seconds, *, images=None, start=0, bins=None, clock=N
         actual_edges.append(actual_edges[-1]+count/len(sequence))
     playback = dict(mode='equal_slots', fps=len(sequence)/seconds, sequence=sequence,
                     frames=len(sequence), seconds=seconds, slot_seconds=seconds/len(sequence),
-                    primary_source_indices=primary, supplementation=supplementation,
+                    primary_source_indices=frames,
                     count_basis='shortest_selected_source_coverage',
                     max_source_boundary_error_seconds=max(abs(a-b)*seconds for a,b in zip(ideal_edges,actual_edges)),
                     gif_quantum_ms=10, gif_slot_durations_ms=gif_ticks(sequence,seconds))
